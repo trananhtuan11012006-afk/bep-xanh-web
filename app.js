@@ -437,7 +437,6 @@ function checkShiftPreorderStatus(shiftId) {
   const shift = getShiftById(shiftId);
   const currentMins = timeToMinutes(state.simulatedTime);
   const cutoffMins = shift.cutoffHour * 60 + shift.cutoffMinute;
-  const deliveryMins = shift.deliveryHour * 60 + shift.deliveryMinute;
   const remainingMins = cutoffMins - currentMins;
 
   if (remainingMins > 0) {
@@ -445,16 +444,16 @@ function checkShiftPreorderStatus(shiftId) {
     const mins = remainingMins % 60;
     return {
       isOpen: true,
-      remainingText: `Còn ${hrs > 0 ? hrs + ' giờ ' : ''}${mins} phút nữa chốt đơn`,
-      statusBadge: 'Đang mở đặt trước',
-      detailText: `Khóa đơn lúc ${String(shift.cutoffHour).padStart(2, '0')}:${String(shift.cutoffMinute).padStart(2, '0')} để bếp nấu Just-in-Time và giao lúc ${String(shift.deliveryHour).padStart(2, '0')}:${String(shift.deliveryMinute).padStart(2, '0')}.`
+      remainingText: `Còn ${hrs > 0 ? hrs + ' giờ ' : ''}${mins} phút`,
+      statusBadge: 'Đang nhận đơn',
+      detailText: `Chốt đơn lúc ${String(shift.cutoffHour).padStart(2, '0')}:${String(shift.cutoffMinute).padStart(2, '0')} • Giao tận điểm hẹn lúc ${String(shift.deliveryHour).padStart(2, '0')}:${String(shift.deliveryMinute).padStart(2, '0')}`
     };
   } else {
     return {
       isOpen: false,
-      remainingText: `Đã khóa sổ lúc ${String(shift.cutoffHour).padStart(2, '0')}:${String(shift.cutoffMinute).padStart(2, '0')}`,
-      statusBadge: 'Đã chốt đơn (Đang nấu JIT)',
-      detailText: `Đã qua giờ chốt đơn (trước giờ ăn 2.5 tiếng). Vui lòng chọn Ca Tối hoặc đổi giờ giả lập trên thanh menu để thử nghiệm.`
+      remainingText: `Đã khóa lúc ${String(shift.cutoffHour).padStart(2, '0')}:${String(shift.cutoffMinute).padStart(2, '0')}`,
+      statusBadge: 'Đã khóa ca',
+      detailText: `Ca này đã chốt sổ để bếp nấu. Vui lòng chọn Ca Tối hoặc đổi giờ thử trên thanh đầu trang.`
     };
   }
 }
@@ -497,14 +496,13 @@ function switchAppMode(mode) {
 }
 
 /* ==========================================================================
-   RENDER CUSTOMER VIEW (ĐẶT HÀNG TRƯỚC & LỊCH SỬ ĐƠN)
+   RENDER CUSTOMER VIEW (GIAO DIỆN ĐẶT MÓN GỌN ĐẸP CHO KHÁCH)
    ========================================================================== */
 function renderCustomerView() {
   renderCutoffControlCard();
   renderCategoryTabs();
   renderMenuGrid();
   renderCartSidebar();
-  renderCustomerOrderHistory();
 }
 
 function renderCutoffControlCard() {
@@ -512,7 +510,7 @@ function renderCutoffControlCard() {
   const hubSelect = document.getElementById('customer-hub-select');
 
   shiftSelect.innerHTML = MEAL_SHIFTS.map(s =>
-    `<option value="${s.id}" ${s.id === state.selectedShiftId ? 'selected' : ''}>${s.name} — Chốt ${String(s.cutoffHour).padStart(2, '0')}:${String(s.cutoffMinute).padStart(2, '0')}</option>`
+    `<option value="${s.id}" ${s.id === state.selectedShiftId ? 'selected' : ''}>${s.name}</option>`
   ).join('');
 
   hubSelect.innerHTML = PICKUP_HUBS.map(h =>
@@ -537,14 +535,14 @@ function renderCutoffControlCard() {
   detailEl.textContent = status.detailText;
 
   const hub = getHubById(state.selectedHubId);
-  hubNoteEl.textContent = `Điểm hẹn nhận đồ: ${hub.spotNote} • Shipper phụ trách: ${hub.shipperName}`;
+  hubNoteEl.textContent = `📍 Nhận tại: ${hub.spotNote}`;
 }
 
 function renderCategoryTabs() {
   const categories = ['ALL', ...new Set(state.dishes.map(d => d.category))];
   const wrap = document.getElementById('customer-category-tabs');
   wrap.innerHTML = categories.map(cat => {
-    const label = cat === 'ALL' ? 'Tất cả thực đơn hôm nay' : cat;
+    const label = cat === 'ALL' ? 'Tất cả' : cat;
     const isActive = state.selectedCategory === cat;
     return `<button class="cat-tab ${isActive ? 'active' : ''}" onclick="selectCategory('${cat}')">${label}</button>`;
   }).join('');
@@ -566,25 +564,20 @@ function renderMenuGrid() {
 
   grid.innerHTML = filtered.map(dish => {
     const canOrder = dish.available && shiftStatus.isOpen;
-    const bomSummary = (dish.bom || []).slice(0, 2).map(b => `${b.name} (${b.amount}${b.unit})`).join(', ');
     return `
       <article class="dish-card ${!dish.available ? 'sold-out' : ''}">
         <div class="dish-img-wrap">
           <img src="${dish.image}" alt="${dish.name}" class="dish-img" onerror="this.src='https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=80'" />
           <div class="dish-badges-top">
-            <span class="badge badge-green">${dish.category}</span>
-            <span class="badge ${dish.available ? 'badge-orange' : 'badge-danger'}">
-              ${dish.available ? '🔥 Nấu JIT ' + dish.prepMinutesPerPortion + 'p/suất' : 'Tạm hết hôm nay'}
+            <span class="dish-pill-glass">${dish.category}</span>
+            <span class="dish-cal-pill">
+              ${dish.available ? (dish.calories || '580 kcal') : 'Tạm hết'}
             </span>
           </div>
         </div>
         <div class="dish-body">
           <h3 class="dish-title">${dish.name}</h3>
           <p class="dish-desc">${dish.description}</p>
-          <div class="dish-meta-row">
-            <span>🥗 Định lượng: ${bomSummary || 'Chuẩn Bếp Xanh'}</span>
-            <span>⚡ ${dish.calories || '580 kcal'}</span>
-          </div>
           <div class="dish-footer">
             <span class="dish-price">${formatVND(dish.price)}</span>
             <button
@@ -592,7 +585,7 @@ function renderMenuGrid() {
               onclick="addToCart('${dish.id}')"
               ${!canOrder ? 'disabled' : ''}
             >
-              ${!dish.available ? 'Tạm ngưng' : (!shiftStatus.isOpen ? 'Đã khóa ca' : '+ Đặt trước')}
+              ${!dish.available ? 'Tạm hết' : (!shiftStatus.isOpen ? 'Đã khóa ca' : '+ Chọn món')}
             </button>
           </div>
         </div>
@@ -607,7 +600,7 @@ function addToCart(dishId) {
 
   const shiftStatus = checkShiftPreorderStatus(state.selectedShiftId);
   if (!shiftStatus.isOpen) {
-    showToast('Ca ăn này đã khóa đơn trước giờ ăn 2.5 tiếng! Hãy chọn ca khác.');
+    showToast('Ca ăn này đã chốt sổ! Vui lòng chọn Ca Tối.');
     return;
   }
 
@@ -618,7 +611,7 @@ function addToCart(dishId) {
     cart.push({ dishId, quantity: 1 });
   }
   renderCartSidebar();
-  showToast(`Đã thêm "${dish.name}" vào đơn đặt trước`);
+  showToast(`Đã thêm "${dish.name}"`);
 }
 
 function updateCartQty(dishId, delta) {
@@ -640,7 +633,6 @@ function renderCartSidebar() {
   const hubLabelEl = document.getElementById('cart-summary-hub');
   const submitBtn = document.getElementById('btn-submit-preorder');
 
-  // Lọc bỏ món đã bị xóa
   cart = cart.filter(item => Boolean(getDishById(item.dishId)));
 
   const totalQty = cart.reduce((acc, item) => acc + item.quantity, 0);
@@ -654,10 +646,11 @@ function renderCartSidebar() {
   hubLabelEl.textContent = hub.name;
 
   if (cart.length === 0) {
-    listEl.innerHTML = `<div style="text-align:center; padding: 1.25rem 0.5rem; color: var(--text-muted); font-size: 0.84rem;">Chưa có suất ăn nào trong giỏ. Hãy chọn món bên trái để đặt trước!</div>`;
-    totalPortionsEl.textContent = '0 suất (Miễn phí ship gộp điểm)';
+    listEl.innerHTML = `<div style="text-align:center; padding: 1.15rem 0.5rem; color: var(--text-muted); font-size: 0.83rem;">Chưa có món nào. Hãy chọn món bạn thích nhé!</div>`;
+    totalPortionsEl.textContent = '0 suất';
     totalPriceEl.textContent = '0đ';
     submitBtn.disabled = true;
+    submitBtn.textContent = 'Chọn món để đặt trước';
     return;
   }
 
@@ -670,7 +663,7 @@ function renderCartSidebar() {
       <div class="cart-item">
         <div class="cart-item-info">
           <div class="cart-item-name">${dish.name}</div>
-          <div class="cart-item-price">${formatVND(dish.price)} x ${item.quantity} = ${formatVND(sub)}</div>
+          <div class="cart-item-price">${formatVND(sub)}</div>
         </div>
         <div class="qty-controls">
           <button class="qty-btn" onclick="updateCartQty('${dish.id}', -1)">−</button>
@@ -681,23 +674,23 @@ function renderCartSidebar() {
     `;
   }).join('');
 
-  totalPortionsEl.textContent = `${totalQty} suất (Freeship điểm tập kết)`;
+  totalPortionsEl.textContent = `${totalQty} suất`;
   totalPriceEl.textContent = formatVND(totalAmount);
   submitBtn.disabled = !shiftStatus.isOpen;
   submitBtn.textContent = shiftStatus.isOpen
-    ? `Chốt Đơn Đặt Trước (${formatVND(totalAmount)})`
-    : 'Đã Khóa Đơn Ca Này (Quá Giờ Chốt)';
+    ? `Đặt Trước Ngay • ${formatVND(totalAmount)}`
+    : 'Đã Khóa Đơn Ca Này';
 }
 
 function submitCustomerPreorder(event) {
   event.preventDefault();
   const shiftStatus = checkShiftPreorderStatus(state.selectedShiftId);
   if (!shiftStatus.isOpen) {
-    showToast('Ca ăn đã khóa đơn trước 2.5 tiếng. Vui lòng chọn Ca Tối hoặc đổi giờ giả lập!');
+    showToast('Ca ăn đã khóa sổ. Vui lòng chọn Ca Tối!');
     return;
   }
   if (cart.length === 0) {
-    showToast('Vui lòng chọn ít nhất 1 suất ăn!');
+    showToast('Vui lòng chọn ít nhất 1 món!');
     return;
   }
 
@@ -705,7 +698,7 @@ function submitCustomerPreorder(event) {
   const phoneInput = document.getElementById('cust-phone-input');
   const paymentInput = document.getElementById('cust-payment-input');
 
-  const customerName = nameInput.value.trim() || 'Sinh viên ĐH Bách Khoa';
+  const customerName = nameInput.value.trim() || 'Khách đặt trước';
   const customerPhone = phoneInput.value.trim() || '0988776655';
   const paymentMethod = paymentInput.value;
 
@@ -728,21 +721,82 @@ function submitCustomerPreorder(event) {
   };
 
   state.orders.unshift(newOrder);
-  // Đồng bộ ca lọc bên Admin với ca khách vừa đặt để Admin thấy ngay kết quả
   state.adminFilterShiftId = state.selectedShiftId;
   saveState();
 
+  const shift = getShiftById(newOrder.shiftId);
+  const hub = getHubById(newOrder.hubId);
+  const receiptEl = document.getElementById('last-order-receipt');
+  if (receiptEl) {
+    receiptEl.classList.remove('hidden');
+    receiptEl.innerHTML = `
+      <strong>✅ Đặt thành công mã #${newOrder.id}</strong>
+      <div style="margin-top:3px; color:var(--text-secondary);">Hẹn gặp bạn lúc <strong>${String(shift.deliveryHour).padStart(2, '0')}:${String(shift.deliveryMinute).padStart(2, '0')}</strong> tại <strong>${hub.name}</strong>.</div>
+    `;
+  }
+
   cart = [];
   renderCustomerView();
-  showToast(`Đặt trước thành công mã đơn ${newOrder.id}! Dữ liệu đã chuyển vào Bếp JIT.`);
+  showToast(`Đặt món thành công! Mã nhận đồ: ${newOrder.id}`);
 }
 
-function renderCustomerOrderHistory() {
-  const tbody = document.getElementById('customer-history-tbody');
-  const countEl = document.getElementById('customer-history-count');
-  countEl.textContent = `${state.orders.length} đơn đã ghi nhận`;
+/* ==========================================================================
+   ADMIN VIEW: ĐIỀU HƯỚNG 5 TABS & LỊCH SỬ ĐƠN HÀNG (CHỈ QUẢN LÝ THẤY)
+   ========================================================================== */
+function switchAdminTab(tabId) {
+  state.adminActiveTab = tabId;
+  saveState();
+  renderAdminDashboard();
+}
 
-  tbody.innerHTML = state.orders.map(order => {
+function renderAdminDashboard() {
+  const tabIds = ['TAB_MENU', 'TAB_ORDERS', 'TAB_BOM', 'TAB_JIT', 'TAB_HUB'];
+  tabIds.forEach(id => {
+    const btn = document.getElementById('btn-' + id);
+    const pane = document.getElementById('pane-' + id);
+    if (btn && pane) {
+      if (state.adminActiveTab === id) {
+        btn.classList.add('active');
+        pane.classList.remove('hidden');
+      } else {
+        btn.classList.remove('active');
+        pane.classList.add('hidden');
+      }
+    }
+  });
+
+  renderAdminKPIs();
+  renderAdminMenuTab();
+  renderAdminOrdersTab();
+  renderAdminBomTab();
+  renderAdminJitTab();
+  renderAdminHubTab();
+}
+
+function renderAdminOrdersTab() {
+  const tbody = document.getElementById('admin-orders-tbody');
+  const countEl = document.getElementById('admin-orders-count');
+  const tabBadgeEl = document.getElementById('admin-orders-tab-badge');
+  const filterSelect = document.getElementById('admin-orders-filter-select');
+
+  if (tabBadgeEl) tabBadgeEl.textContent = state.orders.length;
+  if (!tbody) return;
+
+  const filterVal = filterSelect ? filterSelect.value : 'ALL';
+  const filteredOrders = filterVal === 'ALL'
+    ? state.orders
+    : state.orders.filter(o => o.shiftId === filterVal);
+
+  if (countEl) {
+    countEl.textContent = `${filteredOrders.length} đơn hiển thị / Tổng ${state.orders.length} đơn`;
+  }
+
+  if (filteredOrders.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:1.25rem;">Chưa có đơn hàng nào trong ca lọc này.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filteredOrders.map(order => {
     const shift = getShiftById(order.shiftId);
     const hub = getHubById(order.hubId);
     const itemsDesc = order.items.map(i => {
@@ -762,39 +816,6 @@ function renderCustomerOrderHistory() {
       </tr>
     `;
   }).join('');
-}
-
-/* ==========================================================================
-   ADMIN VIEW: ĐIỀU HƯỚNG TABS & KPI TỔNG QUAN
-   ========================================================================== */
-function switchAdminTab(tabId) {
-  state.adminActiveTab = tabId;
-  saveState();
-  renderAdminDashboard();
-}
-
-function renderAdminDashboard() {
-  // Cập nhật trạng thái nút Tab
-  const tabIds = ['TAB_MENU', 'TAB_BOM', 'TAB_JIT', 'TAB_HUB'];
-  tabIds.forEach(id => {
-    const btn = document.getElementById('btn-' + id);
-    const pane = document.getElementById('pane-' + id);
-    if (btn && pane) {
-      if (state.adminActiveTab === id) {
-        btn.classList.add('active');
-        pane.classList.remove('hidden');
-      } else {
-        btn.classList.remove('active');
-        pane.classList.add('hidden');
-      }
-    }
-  });
-
-  renderAdminKPIs();
-  renderAdminMenuTab();
-  renderAdminBomTab();
-  renderAdminJitTab();
-  renderAdminHubTab();
 }
 
 function renderAdminKPIs() {
