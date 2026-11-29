@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Bếp Xanh — Cơm Nóng Đặt Trước | Giao Nhanh Cổng Trường Đại Học</title>
-  <meta name="description" content="Đặt trước bữa trưa & bữa tối tươi ngon tại Bếp Xanh. Nấu mới vừa đủ trước giờ ăn, miễn phí giao tới các điểm nhận linh hoạt." />
+  <title>Bếp Xanh — Cơm Nóng Đặt Trước | Điều Phối Tinh Gọn & Giao Điểm Hẹn</title>
+  <meta name="description" content="Đặt trước bữa trưa & bữa tối tươi ngon tại Bếp Xanh. Nấu mới vừa đủ trước giờ ăn, điều phối xuất hàng chuẩn phút, miễn phí giao tới các điểm nhận." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -29,15 +29,19 @@
           🍱 Đặt món
         </button>
         <button id="mode-btn-admin" class="mode-btn" onclick="switchAppMode('ADMIN')">
-          📊 Quản lý Bếp
+          📊 Quản lý & Điều phối
         </button>
       </nav>
 
-      <!-- Đồng hồ giả lập kiểm thử & Giỏ món -->
+      <!-- Bộ điều khiển Ngày/Giờ hệ thống (Kiểm thử sang ngày mới & khóa ca) + Giỏ hàng -->
       <div class="navbar-actions">
-        <div class="clock-pill" title="Đổi giờ giả lập bất kỳ để kiểm thử tính năng tự động khóa đơn theo từng ca">
-          <span>⏰ Giờ thử:</span>
+        <div class="clock-pill" title="Thay đổi ngày/giờ hệ thống để kiểm thử: khóa ca đặt trước, cảnh báo giờ xuất xe, và tự động reset sang ngày mới">
+          <span>📅</span>
+          <input id="sim-date-select" type="date" class="clock-select" onchange="handleSimulatedDateChange(this.value)" />
+          <span style="opacity:0.35;">|</span>
+          <span>⏰</span>
           <input id="sim-clock-select" type="time" class="clock-select" value="08:15" onchange="handleSimulatedTimeChange(this.value)" />
+          <button type="button" class="next-day-mini-btn" onclick="advanceToNextDay()" title="Bấm để giả lập bước sang ngày hôm sau (Đơn cũ tự lưu vào Kho Lịch Sử, đơn ngày mới về 0)">+1 Ngày</button>
         </div>
 
         <button class="cart-trigger-btn" onclick="switchAppMode('CUSTOMER'); document.getElementById('preorder-cart-box').scrollIntoView({behavior:'smooth'});">
@@ -52,7 +56,7 @@
        PHÂN HỆ 1: GIAO DIỆN KHÁCH HÀNG (CUSTOMER VIEW)
        ========================================================================== -->
   <div id="view-customer" class="customer-page-bg">
-    <!-- Hero Banner thoáng đãng — Không còn khung chọn ca/điểm nhận che ảnh -->
+    <!-- Hero Banner thoáng đãng -->
     <section class="hero-showcase">
       <div class="hero-backdrop-overlay"></div>
       <div class="container hero-showcase-inner">
@@ -75,7 +79,7 @@
       </div>
     </section>
 
-    <!-- Thực đơn & Mục Đơn của bạn (Tích hợp chọn Ca nhận & Điểm nhận ngay trong Đơn) -->
+    <!-- Thực đơn & Mục Đơn của bạn -->
     <main id="menu-section" class="customer-main">
       <div class="container">
         <div class="customer-layout">
@@ -89,7 +93,7 @@
             <div id="customer-menu-grid" class="menu-grid"></div>
           </div>
 
-          <!-- Cột phải: Đơn của bạn (Tích hợp Món đã chọn + Giờ nhận + Điểm nhận + Người nhận) -->
+          <!-- Cột phải: Đơn của bạn (Tích hợp Ngày nhận + Giờ nhận + Điểm nhận) -->
           <aside class="order-sidebar" id="preorder-cart-box">
             <div class="cart-panel">
               <div class="cart-header">
@@ -100,13 +104,18 @@
               <!-- 1. Món ăn trong giỏ -->
               <div id="cart-items-container" class="cart-items-list"></div>
 
-              <!-- 2. Chọn Ca nhận & Địa điểm nhận ngay trong đơn -->
+              <!-- 2. Chọn Ngày nhận, Ca nhận & Địa điểm nhận ngay trong đơn -->
               <div class="order-pickup-box">
                 <div class="order-pickup-row">
                   <div class="pickup-label-line">
-                    <label class="form-label" for="customer-shift-select" style="margin:0;">Giờ nhận món</label>
-                    <span id="cutoff-status-badge" class="badge badge-green">🟢 Còn 45 phút</span>
+                    <label class="form-label" for="customer-date-mode-select" style="margin:0;">Ngày nhận món</label>
+                    <span id="cutoff-status-badge" class="badge badge-green">🟢 Còn 45p</span>
                   </div>
+                  <select id="customer-date-mode-select" class="form-control" onchange="handleCustomerDateModeChange(this.value)"></select>
+                </div>
+
+                <div class="order-pickup-row">
+                  <label class="form-label" for="customer-shift-select">Khung giờ nhận</label>
                   <select id="customer-shift-select" class="form-control" onchange="handleCustomerShiftChange(this.value)"></select>
                   <div id="cutoff-detail-note" class="pickup-sub-note"></div>
                 </div>
@@ -165,98 +174,222 @@
   </div>
 
   <!-- ==========================================================================
-       PHÂN HỆ 2: GIAO DIỆN NGƯỜI QUẢN LÝ (ADMIN DASHBOARD VIEW)
+       PHÂN HỆ 2: GIAO DIỆN NGƯỜI QUẢN LÝ & ĐIỀU PHỐI (ADMIN DASHBOARD VIEW)
        ========================================================================== -->
   <div id="view-admin" class="hidden">
     <main class="admin-main">
       <div class="container">
-        <!-- Banner Quản lý -->
+        <!-- Banner Quản lý & Điều khiển Ngày Vận Hành -->
         <div class="admin-header-banner">
           <div>
-            <span class="badge badge-orange" style="margin-bottom:0.45rem;">TRUNG TÂM ĐIỀU PHỐI BẾP XANH</span>
-            <h2 class="admin-banner-title">Quản Trị Thực Đơn, Ca Nhận, Điểm Giao, BOM & Điều Phối JIT</h2>
-            <p style="font-size:0.84rem; opacity:0.9; margin-top:0.2rem;">Chủ động tùy chỉnh thực đơn, khung giờ nhận hàng, địa điểm tập kết và tự động tính vật tư theo đơn đặt trước.</p>
+            <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.45rem;">
+              <span class="badge badge-orange">TRUNG TÂM ĐIỀU PHỐI BẾP XANH</span>
+              <span id="admin-working-date-pill" class="working-date-pill">📅 Ngày vận hành: 29/11/2026</span>
+            </div>
+            <h2 class="admin-banner-title">Vận Hành Đơn Trong Ngày, Điều Phối Xuất Xe & Kho Lưu Trữ Lịch Sử</h2>
+            <p style="font-size:0.83rem; opacity:0.9; margin-top:0.2rem;">
+              Dữ liệu vận hành chỉ tính riêng cho <strong>Ngày đang chọn</strong>. Khi bước sang ngày mới, số liệu ngày mới tự động về 0 và đơn cũ được chuyển vào <strong>Kho Dữ Liệu Lịch Sử</strong>.
+            </p>
           </div>
-          <div style="display:flex; align-items:center; gap:0.65rem; flex-wrap:wrap;">
+          <div style="display:flex; align-items:center; gap:0.55rem; flex-wrap:wrap;">
+            <button class="btn btn-accent btn-sm" onclick="closeDayAndRollover()" title="Chốt toàn bộ đơn hôm nay đưa vào Kho Lịch Sử và chuyển sang ngày làm việc kế tiếp">
+              🔒 Chốt sổ ngày & Sang ngày mới
+            </button>
             <button class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.12); color:#fff; border-color:rgba(255,255,255,0.35);" onclick="syncFromCloudNow()">
               ☁️ Đồng bộ Cloud
             </button>
             <button class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.12); color:#fff; border-color:rgba(255,255,255,0.35);" onclick="resetDemoData()">
               🔄 Khôi phục mẫu
             </button>
-            <button class="btn btn-accent btn-sm" onclick="switchAppMode('CUSTOMER')">
-              👁️ Xem trang Đặt món
-            </button>
           </div>
         </div>
 
-        <!-- Khung Kết nối Cloud Database (Google Sheets / API) -->
-        <div class="admin-panel-card" style="padding:0.9rem 1.15rem; margin-bottom:1.15rem; background:var(--green-50); border-color:var(--green-200);">
+        <!-- Khung Kết nối Cloud Database -->
+        <div class="admin-panel-card" style="padding:0.85rem 1.15rem; margin-bottom:1.15rem; background:var(--green-50); border-color:var(--green-200);">
           <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.75rem;">
             <div style="flex:1; min-width:260px;">
-              <div style="font-size:0.84rem; font-weight:800; color:var(--green-900); display:flex; align-items:center; gap:0.4rem;">
-                <span>☁️ Kết nối Cơ sở dữ liệu Đám mây (Google Sheets Web App URL):</span>
+              <div style="font-size:0.83rem; font-weight:800; color:var(--green-900); display:flex; align-items:center; gap:0.4rem;">
+                <span>☁️ Kết nối Google Sheets Cloud Database:</span>
                 <span id="cloud-sync-badge" class="badge badge-orange">Chế độ Local Demo</span>
               </div>
-              <div style="font-size:0.75rem; color:var(--text-secondary); margin-top:0.15rem;">
-                Đồng bộ thời gian thực cả Thực đơn, Ca nhận hàng, Điểm giao và Đơn đặt trước về Google Sheets.
+              <div style="font-size:0.74rem; color:var(--text-secondary); margin-top:0.12rem;">
+                Đồng bộ thời gian thực Đơn trong ngày, Kho lịch sử, Trạng thái đóng thùng/xuất xe, Thực đơn và Điểm giao.
               </div>
             </div>
-            <div style="display:flex; gap:0.5rem; flex:1; min-width:300px; max-width:520px;">
+            <div style="display:flex; gap:0.5rem; flex:1; min-width:300px; max-width:500px;">
               <input id="cloud-api-url-input" type="url" class="form-control" placeholder="https://script.google.com/macros/s/.../exec" />
               <button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap;" onclick="saveCloudApiUrl()">🔗 Lưu & Kết nối</button>
             </div>
           </div>
         </div>
 
-        <!-- 4 Thẻ chỉ số KPI theo Ca ăn đang chọn -->
+        <!-- 4 Thẻ KPI Vận hành TRONG NGÀY ĐANG CHỌN -->
         <div class="admin-kpi-grid">
           <div class="kpi-card">
-            <div class="kpi-label">Tổng số đơn đã chốt (Ca đang lọc)</div>
-            <div id="kpi-total-orders" class="kpi-value">5 đơn</div>
-            <div class="kpi-sub">Tự động tổng hợp theo ca</div>
+            <div class="kpi-label">Đơn đặt trong ngày (Ca đang lọc)</div>
+            <div id="kpi-total-orders" class="kpi-value">0 đơn</div>
+            <div id="kpi-orders-sub" class="kpi-sub">Chỉ tính ngày đang vận hành</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Tổng số suất cần nấu Just-in-Time</div>
-            <div id="kpi-total-portions" class="kpi-value">18 suất</div>
-            <div class="kpi-sub">Chuẩn xác 100% — Không dư thừa</div>
+            <div class="kpi-label">Suất cần nấu hôm nay (Ca đang lọc)</div>
+            <div id="kpi-total-portions" class="kpi-value">0 suất</div>
+            <div id="kpi-portions-sub" class="kpi-sub">Tự động reset về 0 khi sang ngày mới</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Doanh thu ca ăn đã chốt</div>
-            <div id="kpi-total-revenue" class="kpi-value">819.000đ</div>
-            <div class="kpi-sub">Rõ giá, minh bạch từng suất</div>
+            <div class="kpi-label">Tiến độ Kiểm đếm & Giao hàng</div>
+            <div id="kpi-fulfillment-progress" class="kpi-value">0 / 0 đơn</div>
+            <div id="kpi-fulfillment-sub" class="kpi-sub">Chống sót đơn tại bếp & điểm nhận</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Điểm nhận hàng đang có đơn</div>
-            <div id="kpi-active-hubs" class="kpi-value">4 / 5 điểm</div>
-            <div class="kpi-sub">Tối ưu giao 1 chuyến nhiều đơn</div>
+            <div class="kpi-label">Tổng lưu trữ trong Kho Lịch Sử</div>
+            <div id="kpi-archive-count" class="kpi-value">0 đơn cũ</div>
+            <div id="kpi-archive-sub" class="kpi-sub">Lưu trữ an toàn các ngày trước</div>
           </div>
         </div>
 
-        <!-- Thanh 6 Tab Chức năng dành riêng cho Quản lý -->
+        <!-- Thanh 7 Tab Nghiệp vụ Quản lý -->
         <div class="admin-tabs-bar">
-          <button id="btn-TAB_MENU" class="admin-tab-btn active" onclick="switchAdminTab('TAB_MENU')">
-            🖼️ 1. Thực đơn & Hình ảnh
-          </button>
-          <button id="btn-TAB_ORDERS" class="admin-tab-btn" onclick="switchAdminTab('TAB_ORDERS')">
-            📋 2. Đơn hàng & Lịch sử <span id="admin-orders-tab-badge" class="tab-count-pill">6</span>
-          </button>
-          <button id="btn-TAB_CONFIG" class="admin-tab-btn" onclick="switchAdminTab('TAB_CONFIG')">
-            🕒 3. Thiết lập Ca nhận & Điểm giao
-          </button>
-          <button id="btn-TAB_BOM" class="admin-tab-btn" onclick="switchAdminTab('TAB_BOM')">
-            ⚖️ 4. Định mức Món ăn (BOM)
-          </button>
-          <button id="btn-TAB_JIT" class="admin-tab-btn" onclick="switchAdminTab('TAB_JIT')">
-            🧮 5. Dự báo Vật tư & Lịch nấu JIT
+          <button id="btn-TAB_ORDERS" class="admin-tab-btn active" onclick="switchAdminTab('TAB_ORDERS')">
+            📋 1. Đơn trong ngày <span id="admin-today-orders-badge" class="tab-count-pill">0</span>
           </button>
           <button id="btn-TAB_HUB" class="admin-tab-btn" onclick="switchAdminTab('TAB_HUB')">
-            🚚 6. Gộp đơn Vận chuyển
+            🚚 2. Điều phối Xuất hàng & Chống sót
+          </button>
+          <button id="btn-TAB_JIT" class="admin-tab-btn" onclick="switchAdminTab('TAB_JIT')">
+            🧮 3. Dự trù Vật tư & Lịch nấu JIT
+          </button>
+          <button id="btn-TAB_MENU" class="admin-tab-btn" onclick="switchAdminTab('TAB_MENU')">
+            🖼️ 4. Thực đơn & Ảnh
+          </button>
+          <button id="btn-TAB_BOM" class="admin-tab-btn" onclick="switchAdminTab('TAB_BOM')">
+            ⚖️ 5. Định mức BOM
+          </button>
+          <button id="btn-TAB_CONFIG" class="admin-tab-btn" onclick="switchAdminTab('TAB_CONFIG')">
+            🕒 6. Ca nhận & Điểm giao
+          </button>
+          <button id="btn-TAB_ARCHIVE" class="admin-tab-btn" onclick="switchAdminTab('TAB_ARCHIVE')">
+            🗄️ 7. Kho Dữ Liệu Lịch Sử <span id="admin-archive-tab-badge" class="tab-count-pill" style="background:var(--green-700);">0</span>
           </button>
         </div>
 
-        <!-- ==================== TAB 1: QUẢN LÝ THỰC ĐƠN & HÌNH ẢNH ==================== -->
-        <section id="pane-TAB_MENU">
+        <!-- ==================== TAB 1: ĐƠN TRONG NGÀY & BIỂU ĐỒ DÒNG ĐƠN ĐỔ VỀ ==================== -->
+        <section id="pane-TAB_ORDERS">
+          <div class="admin-panel-card">
+            <div class="section-header" style="margin-bottom:1rem;">
+              <div>
+                <h3 style="font-size:1.15rem; font-weight:800; color:var(--green-900);">
+                  📋 Bảng Theo Dõi Đơn Đặt Hàng Trong Ngày (<span id="today-orders-date-label"></span>)
+                </h3>
+                <p style="font-size:0.81rem; color:var(--text-secondary);">
+                  Hiển thị trực quan thời điểm khách đặt, ca nhận, giờ phải xuất xe tương ứng và trạng thái kiểm soát từng đơn trong ngày.
+                </p>
+              </div>
+              <div style="display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">
+                <span id="admin-orders-count" class="badge badge-green">0 đơn hôm nay</span>
+                <select id="admin-orders-filter-select" class="form-control" style="width:auto; min-width:210px;" onchange="renderAdminOrdersTab()"></select>
+              </div>
+            </div>
+
+            <!-- Biểu đồ trực quan mật độ đơn gửi đến theo khung giờ & theo điểm nhận -->
+            <div class="inflow-analytics-grid" id="today-inflow-analytics"></div>
+
+            <div class="table-responsive" style="margin-top:1rem;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Mã Đơn & Lúc Đặt</th>
+                    <th>Khách Hàng & SĐT</th>
+                    <th>Ca Nhận → Giờ Xuất Xe</th>
+                    <th>Địa Điểm Nhận Hàng</th>
+                    <th>Chi Tiết Món Đặt</th>
+                    <th>Trạng Thái Kiểm Soát</th>
+                    <th>Tổng Tiền</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-orders-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 2: ĐIỀU PHỐI XUẤT HÀNG QUY ĐỔI GIỜ & KIỂM ĐẾM CHỐNG SÓT ==================== -->
+        <section id="pane-TAB_HUB" class="hidden">
+          <div class="admin-panel-card">
+            <div class="section-header">
+              <div>
+                <h3 style="font-size:1.15rem; font-weight:800; color:var(--green-900);">
+                  🚚 Bảng Điều Phối Giờ Xuất Hàng & Kiểm Đếm Chống Sót Đơn
+                </h3>
+                <p style="font-size:0.81rem; color:var(--text-secondary);">
+                  Tự động quy đổi từ <strong>Giờ khách nhận</strong> trừ lùi thời gian di chuyển để xếp thứ tự <strong>Tuyến phải xuất xe sớm nhất lên đầu</strong>. Bếp tích kiểm đếm đủ 100% đơn vào thùng trước khi xuất xe.
+                </p>
+              </div>
+              <div style="display:flex; align-items:center; gap:0.65rem; flex-wrap:wrap;">
+                <label class="form-label" style="margin:0;">Ca điều phối:</label>
+                <select class="form-control admin-shift-filter-select" style="width:auto; min-width:230px;" onchange="handleAdminShiftFilterChange(this.value)"></select>
+                <button type="button" class="btn btn-outline btn-sm" onclick="switchAdminTab('TAB_CONFIG')">⚙️ Chỉnh thời gian đi đường</button>
+              </div>
+            </div>
+
+            <!-- Thanh tóm tắt Trục Giờ Xuất Hàng các tuyến -->
+            <div id="dispatch-priority-strip" class="dispatch-priority-strip"></div>
+
+            <!-- Danh sách các Lô Thùng Giữ Nhiệt theo Điểm Nhận (Sắp xếp theo giờ xuất xe sớm nhất) -->
+            <div id="admin-hub-density-grid" class="hub-grid"></div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 3: DỰ BÁO NHU CẦU & TÍNH TOÁN VẬT TƯ TỰ ĐỘNG + JIT ==================== -->
+        <section id="pane-TAB_JIT" class="hidden">
+          <div class="admin-panel-card">
+            <div class="section-header">
+              <div>
+                <h3 style="font-size:1.15rem; font-weight:800; color:var(--green-900);">
+                  🧮 Phiếu Dự Trù Nguyên Vật Liệu Trong Ngày & Lịch Nấu Just-in-Time
+                </h3>
+                <p style="font-size:0.82rem; color:var(--text-secondary);">
+                  Chỉ tổng hợp từ các đơn của <strong>Ngày đang vận hành</strong> (không bị cộng lẫn đơn ngày cũ), nhân định mức BOM và canh giờ hoàn tất khớp với chuyến xe xuất sớm nhất.
+                </p>
+              </div>
+              <div style="display:flex; align-items:center; gap:0.65rem; flex-wrap:wrap;">
+                <label class="form-label" style="margin:0;">Lọc theo Ca ăn:</label>
+                <select class="form-control admin-shift-filter-select" style="width:auto; min-width:230px;" onchange="handleAdminShiftFilterChange(this.value)"></select>
+                <button class="btn btn-outline btn-sm" onclick="window.print()">🖨️ In phiếu bếp</button>
+              </div>
+            </div>
+
+            <div class="admin-grid-2col" style="margin-top:1rem;">
+              <div>
+                <h4 style="font-size:0.96rem; font-weight:800; margin-bottom:0.75rem; color:var(--green-800);">
+                  🛒 Phiếu Đi Chợ / Xuất Kho Trong Ngày (Auto-MRP)
+                </h4>
+                <div class="table-responsive">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>STT</th>
+                        <th>Nguyên Vật Liệu</th>
+                        <th>Tổng Lượng Cần Chuẩn Bị</th>
+                        <th>Chi Tiết Quy Đổi Từ Đơn Hôm Nay</th>
+                      </tr>
+                    </thead>
+                    <tbody id="admin-mrp-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div>
+                <h4 style="font-size:0.96rem; font-weight:800; margin-bottom:0.75rem; color:var(--orange-700);">
+                  🔥 Lịch Bật Bếp Just-in-Time (Khớp Giờ Đóng Thùng Chuyến Đầu Tiên)
+                </h4>
+                <div id="admin-jit-schedule-container" class="jit-timeline"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 4: QUẢN LÝ THỰC ĐƠN & HÌNH ẢNH ==================== -->
+        <section id="pane-TAB_MENU" class="hidden">
           <div class="admin-grid-2col">
             <div class="admin-panel-card">
               <div class="section-header" style="margin-bottom:0.85rem;">
@@ -353,174 +486,7 @@
           </div>
         </section>
 
-        <!-- ==================== TAB 2: LỊCH SỬ ĐƠN ĐẶT TRƯỚC & DỮ LIỆU THU THẬP ==================== -->
-        <section id="pane-TAB_ORDERS" class="hidden">
-          <div class="admin-panel-card">
-            <div class="section-header" style="margin-bottom:0.95rem;">
-              <div>
-                <h3 style="font-size:1.15rem; font-weight:800; color:var(--green-900);">📋 Lịch Sử Đơn Đặt Trước & Dữ Liệu Khách Hàng Thu Thập</h3>
-                <p style="font-size:0.82rem; color:var(--text-secondary);">Chỉ hiển thị cho người quản lý. Lưu trữ đầy đủ mã đơn, thông tin người nhận, khung giờ, điểm giao và chi tiết suất ăn.</p>
-              </div>
-              <div style="display:flex; align-items:center; gap:0.65rem; flex-wrap:wrap;">
-                <span id="admin-orders-count" class="badge badge-green">6 đơn đã ghi nhận</span>
-                <select id="admin-orders-filter-select" class="form-control" style="width:auto; min-width:210px;" onchange="renderAdminOrdersTab()"></select>
-              </div>
-            </div>
-
-            <div class="table-responsive">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Mã Đơn & Giờ Đặt</th>
-                    <th>Khách Hàng & SĐT</th>
-                    <th>Ca Ăn</th>
-                    <th>Điểm Nhận Hàng Tập Trung</th>
-                    <th>Chi Tiết Món Đặt Trước</th>
-                    <th>Thanh Toán & Tổng Tiền</th>
-                  </tr>
-                </thead>
-                <tbody id="admin-orders-tbody"></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- ==================== TAB 3: THIẾT LẬP CA NHẬN HÀNG & ĐỊA ĐIỂM GIAO (LINH ĐỘNG) ==================== -->
-        <section id="pane-TAB_CONFIG" class="hidden">
-          <div class="admin-grid-2col" style="grid-template-columns: 1fr 1fr;">
-            <!-- Khối 1: Quản lý Ca Nhận Hàng & Giờ Khóa Đơn -->
-            <div class="admin-panel-card">
-              <div class="section-header" style="margin-bottom:0.85rem;">
-                <div>
-                  <h3 style="font-size:1.08rem; font-weight:800; color:var(--green-900);">🕒 Quản Lý Ca Nhận Hàng & Giờ Chốt Đơn</h3>
-                  <p style="font-size:0.78rem; color:var(--text-secondary);">Thêm, sửa hoặc bật/tắt các khung giờ nhận đồ ăn. Đồng bộ ngay sang mục "Đơn của bạn".</p>
-                </div>
-                <button type="button" class="btn btn-outline btn-sm" onclick="resetShiftForm()">+ Tạo ca mới</button>
-              </div>
-
-              <form onsubmit="saveShiftForm(event)" class="config-form-box">
-                <h4 id="shift-form-title" style="font-size:0.9rem; font-weight:800; color:var(--green-800); margin-bottom:0.65rem;">
-                  + Thêm ca nhận hàng mới
-                </h4>
-                <div style="display:flex; flex-direction:column; gap:0.65rem;">
-                  <div style="display:grid; grid-template-columns: 1.3fr 0.7fr; gap:0.6rem;">
-                    <div>
-                      <label class="form-label" for="shift-name-input">Tên đầy đủ ca nhận (Hiển thị cho khách):</label>
-                      <input id="shift-name-input" type="text" class="form-control" placeholder="VD: Ca Chiều Xế (Giao 16:30 - 17:00)" required />
-                    </div>
-                    <div>
-                      <label class="form-label" for="shift-short-input">Tên rút gọn:</label>
-                      <input id="shift-short-input" type="text" class="form-control" placeholder="VD: Ca Chiều 16:30" required />
-                    </div>
-                  </div>
-
-                  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:0.6rem;">
-                    <div>
-                      <label class="form-label" for="shift-delivery-time">Giờ giao tới điểm hẹn:</label>
-                      <input id="shift-delivery-time" type="time" class="form-control" value="16:30" onchange="autoSuggestCutoffTime()" required />
-                    </div>
-                    <div>
-                      <div style="display:flex; justify-content:space-between; align-items:center;">
-                        <label class="form-label" for="shift-cutoff-time">Giờ khóa sổ đặt trước:</label>
-                        <button type="button" class="link-mini-btn" onclick="autoSuggestCutoffTime()">⚡ Trước 2.5h</button>
-                      </div>
-                      <input id="shift-cutoff-time" type="time" class="form-control" value="14:00" required />
-                    </div>
-                  </div>
-
-                  <label style="display:flex; align-items:center; gap:0.45rem; font-size:0.82rem; font-weight:700; cursor:pointer;">
-                    <input id="shift-active-input" type="checkbox" checked style="width:16px; height:16px; accent-color:var(--green-600);" />
-                    <span>Hiển thị ca nhận này trên giao diện Đặt món của khách</span>
-                  </label>
-
-                  <div style="display:flex; gap:0.5rem;">
-                    <button type="submit" class="btn btn-primary btn-sm" style="flex:1;">💾 Lưu ca nhận hàng</button>
-                    <button type="button" class="btn btn-outline btn-sm" onclick="resetShiftForm()">Hủy</button>
-                  </div>
-                </div>
-              </form>
-
-              <div class="table-responsive" style="margin-top:1rem;">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Tên Ca Nhận Hàng</th>
-                      <th>Khóa Sổ → Giờ Giao</th>
-                      <th>Trạng Thái</th>
-                      <th>Thao Tác</th>
-                    </tr>
-                  </thead>
-                  <tbody id="admin-shifts-tbody"></tbody>
-                </table>
-              </div>
-            </div>
-
-            <!-- Khối 2: Quản lý Địa Điểm Nhận Hàng (Điểm tập kết) -->
-            <div class="admin-panel-card">
-              <div class="section-header" style="margin-bottom:0.85rem;">
-                <div>
-                  <h3 style="font-size:1.08rem; font-weight:800; color:var(--green-900);">📍 Quản Lý Địa Điểm Nhận Hàng</h3>
-                  <p style="font-size:0.78rem; color:var(--text-secondary);">Thêm mới, chỉnh sửa cổng trường, ký túc xá, tòa nhà văn phòng và người giao phụ trách.</p>
-                </div>
-                <button type="button" class="btn btn-outline btn-sm" onclick="resetHubForm()">+ Thêm điểm mới</button>
-              </div>
-
-              <form onsubmit="saveHubForm(event)" class="config-form-box">
-                <h4 id="hub-form-title" style="font-size:0.9rem; font-weight:800; color:var(--green-800); margin-bottom:0.65rem;">
-                  + Thêm địa điểm nhận hàng mới
-                </h4>
-                <div style="display:flex; flex-direction:column; gap:0.65rem;">
-                  <div style="display:grid; grid-template-columns: 1.2fr 0.8fr; gap:0.6rem;">
-                    <div>
-                      <label class="form-label" for="hub-name-input">Tên địa điểm nhận hàng:</label>
-                      <input id="hub-name-input" type="text" class="form-control" placeholder="VD: Sảnh Tòa A2 - ĐH Kinh Tế Quốc Dân" required />
-                    </div>
-                    <div>
-                      <label class="form-label" for="hub-uni-input">Khu vực / Trường:</label>
-                      <input id="hub-uni-input" type="text" class="form-control" placeholder="VD: ĐH Kinh Tế Quốc Dân" required />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label class="form-label" for="hub-spot-input">Ghi chú vị trí nhận cụ thể (Hiển thị cho khách):</label>
-                    <input id="hub-spot-input" type="text" class="form-control" placeholder="VD: Bàn nhận đồ cạnh cầu thang bộ sảnh A2" required />
-                  </div>
-
-                  <div>
-                    <label class="form-label" for="hub-shipper-input">Nhân sự / Xe giao phụ trách (Nội bộ bếp):</label>
-                    <input id="hub-shipper-input" type="text" class="form-control" placeholder="VD: Hoàng Văn Long (Xe thùng giữ nhiệt #06)" required />
-                  </div>
-
-                  <label style="display:flex; align-items:center; gap:0.45rem; font-size:0.82rem; font-weight:700; cursor:pointer;">
-                    <input id="hub-active-input" type="checkbox" checked style="width:16px; height:16px; accent-color:var(--green-600);" />
-                    <span>Mở điểm nhận này cho khách chọn đặt đơn</span>
-                  </label>
-
-                  <div style="display:flex; gap:0.5rem;">
-                    <button type="submit" class="btn btn-primary btn-sm" style="flex:1;">💾 Lưu địa điểm nhận</button>
-                    <button type="button" class="btn btn-outline btn-sm" onclick="resetHubForm()">Hủy</button>
-                  </div>
-                </div>
-              </form>
-
-              <div class="table-responsive" style="margin-top:1rem;">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Địa Điểm & Khu Vực</th>
-                      <th>Vị Trí Nhận & Shipper</th>
-                      <th>Trạng Thái</th>
-                      <th>Thao Tác</th>
-                    </tr>
-                  </thead>
-                  <tbody id="admin-hubs-config-tbody"></tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- ==================== TAB 4: THIẾT LẬP ĐỊNH MỨC MÓN ĂN (BOM) ==================== -->
+        <!-- ==================== TAB 5: THIẾT LẬP ĐỊNH MỨC MÓN ĂN (BOM) ==================== -->
         <section id="pane-TAB_BOM" class="hidden">
           <div class="admin-panel-card">
             <div class="section-header">
@@ -564,9 +530,6 @@
                     <input id="bom-prep-time-input" type="number" step="0.5" min="0.5" class="form-control" />
                     <button type="button" class="btn btn-accent btn-sm" onclick="saveDishPrepTime()">Lưu thời gian</button>
                   </div>
-                  <p style="font-size:0.75rem; color:var(--text-secondary); margin-top:0.4rem;">
-                    Dùng để tính ngược thời điểm bật bếp theo nguyên lý <strong>Just-in-Time (JIT)</strong>.
-                  </p>
                 </div>
 
                 <form onsubmit="addBomIngredient(event)" style="background:var(--bg-subtle); padding:1rem; border-radius:var(--radius-md); border:1px solid var(--border-color);">
@@ -599,69 +562,196 @@
           </div>
         </section>
 
-        <!-- ==================== TAB 5: DỰ BÁO NHU CẦU & TÍNH TOÁN VẬT TƯ TỰ ĐỘNG + JIT ==================== -->
-        <section id="pane-TAB_JIT" class="hidden">
-          <div class="admin-panel-card">
-            <div class="section-header">
-              <div>
-                <h3 style="font-size:1.15rem; font-weight:800; color:var(--green-900);">🧮 Dự Báo Nhu Cầu, Phiếu Dự Trù Nguyên Vật Liệu & Lịch Nấu Just-in-Time</h3>
-                <p style="font-size:0.82rem; color:var(--text-secondary);">Tự động gom đơn đặt trước trong ca ăn, nhân với định mức BOM để xuất phiếu đi chợ chính xác 100%.</p>
-              </div>
-              <div style="display:flex; align-items:center; gap:0.65rem;">
-                <label class="form-label" style="margin:0;">Lọc theo Ca ăn:</label>
-                <select class="form-control admin-shift-filter-select" style="min-width:230px;" onchange="handleAdminShiftFilterChange(this.value)"></select>
-                <button class="btn btn-outline btn-sm" onclick="window.print()">🖨️ In phiếu bếp</button>
-              </div>
-            </div>
-
-            <div class="admin-grid-2col" style="margin-top:1rem;">
-              <div>
-                <h4 style="font-size:0.96rem; font-weight:800; margin-bottom:0.75rem; color:var(--green-800);">
-                  🛒 Phiếu Dự Trù Nguyên Vật Liệu Cần Mua / Xuất Kho (Auto-MRP)
-                </h4>
-                <div class="table-responsive">
-                  <table class="data-table">
-                    <thead>
-                      <tr>
-                        <th>STT</th>
-                        <th>Nguyên Vật Liệu</th>
-                        <th>Tổng Lượng Cần Chuẩn Bị</th>
-                        <th>Chi Tiết Quy Đổi Từ Đơn Đặt Trước</th>
-                      </tr>
-                    </thead>
-                    <tbody id="admin-mrp-tbody"></tbody>
-                  </table>
+        <!-- ==================== TAB 6: THIẾT LẬP CA NHẬN HÀNG & ĐỊA ĐIỂM GIAO (KÈM PHÚT ĐI ĐƯỜNG) ==================== -->
+        <section id="pane-TAB_CONFIG" class="hidden">
+          <div class="admin-grid-2col" style="grid-template-columns: 1fr 1fr;">
+            <!-- Khối 1: Quản lý Ca Nhận Hàng -->
+            <div class="admin-panel-card">
+              <div class="section-header" style="margin-bottom:0.85rem;">
+                <div>
+                  <h3 style="font-size:1.08rem; font-weight:800; color:var(--green-900);">🕒 Quản Lý Ca Nhận Hàng & Giờ Chốt Đơn</h3>
+                  <p style="font-size:0.78rem; color:var(--text-secondary);">Tự do thêm/sửa các ca nhận đồ ăn. Đồng bộ sang mục "Đơn của bạn".</p>
                 </div>
+                <button type="button" class="btn btn-outline btn-sm" onclick="resetShiftForm()">+ Tạo ca mới</button>
               </div>
 
-              <div>
-                <h4 style="font-size:0.96rem; font-weight:800; margin-bottom:0.75rem; color:var(--orange-700);">
-                  🔥 Lịch Trình Bắt Đầu Nấu Theo Nguyên Lý Just-in-Time (JIT)
+              <form onsubmit="saveShiftForm(event)" class="config-form-box">
+                <h4 id="shift-form-title" style="font-size:0.9rem; font-weight:800; color:var(--green-800); margin-bottom:0.65rem;">
+                  + Thêm ca nhận hàng mới
                 </h4>
-                <div id="admin-jit-schedule-container" class="jit-timeline"></div>
+                <div style="display:flex; flex-direction:column; gap:0.65rem;">
+                  <div style="display:grid; grid-template-columns: 1.3fr 0.7fr; gap:0.6rem;">
+                    <div>
+                      <label class="form-label" for="shift-name-input">Tên đầy đủ ca nhận:</label>
+                      <input id="shift-name-input" type="text" class="form-control" placeholder="VD: Ca Chiều Xế (Giao 16:30 - 17:00)" required />
+                    </div>
+                    <div>
+                      <label class="form-label" for="shift-short-input">Tên rút gọn:</label>
+                      <input id="shift-short-input" type="text" class="form-control" placeholder="VD: Ca Chiều 16:30" required />
+                    </div>
+                  </div>
+
+                  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:0.6rem;">
+                    <div>
+                      <label class="form-label" for="shift-delivery-time">Giờ hẹn khách nhận:</label>
+                      <input id="shift-delivery-time" type="time" class="form-control" value="16:30" onchange="autoSuggestCutoffTime()" required />
+                    </div>
+                    <div>
+                      <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <label class="form-label" for="shift-cutoff-time">Giờ khóa sổ đặt trước:</label>
+                        <button type="button" class="link-mini-btn" onclick="autoSuggestCutoffTime()">⚡ Trước 2.5h</button>
+                      </div>
+                      <input id="shift-cutoff-time" type="time" class="form-control" value="14:00" required />
+                    </div>
+                  </div>
+
+                  <label style="display:flex; align-items:center; gap:0.45rem; font-size:0.82rem; font-weight:700; cursor:pointer;">
+                    <input id="shift-active-input" type="checkbox" checked style="width:16px; height:16px; accent-color:var(--green-600);" />
+                    <span>Hiển thị ca nhận này trên giao diện Đặt món</span>
+                  </label>
+
+                  <div style="display:flex; gap:0.5rem;">
+                    <button type="submit" class="btn btn-primary btn-sm" style="flex:1;">💾 Lưu ca nhận hàng</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="resetShiftForm()">Hủy</button>
+                  </div>
+                </div>
+              </form>
+
+              <div class="table-responsive" style="margin-top:1rem;">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Tên Ca Nhận Hàng</th>
+                      <th>Khóa Sổ → Giờ Giao</th>
+                      <th>Trạng Thái</th>
+                      <th>Thao Tác</th>
+                    </tr>
+                  </thead>
+                  <tbody id="admin-shifts-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Khối 2: Quản lý Địa Điểm Nhận Hàng + Thời gian di chuyển -->
+            <div class="admin-panel-card">
+              <div class="section-header" style="margin-bottom:0.85rem;">
+                <div>
+                  <h3 style="font-size:1.08rem; font-weight:800; color:var(--green-900);">📍 Quản Lý Địa Điểm Nhận & Phút Di Chuyển</h3>
+                  <p style="font-size:0.78rem; color:var(--text-secondary);">Nhập số phút xe chạy từ bếp tới điểm nhận để máy tự động quy ra Giờ Xuất Hàng chính xác.</p>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" onclick="resetHubForm()">+ Thêm điểm mới</button>
+              </div>
+
+              <form onsubmit="saveHubForm(event)" class="config-form-box">
+                <h4 id="hub-form-title" style="font-size:0.9rem; font-weight:800; color:var(--green-800); margin-bottom:0.65rem;">
+                  + Thêm địa điểm nhận hàng mới
+                </h4>
+                <div style="display:flex; flex-direction:column; gap:0.65rem;">
+                  <div style="display:grid; grid-template-columns: 1.2fr 0.8fr; gap:0.6rem;">
+                    <div>
+                      <label class="form-label" for="hub-name-input">Tên địa điểm nhận hàng:</label>
+                      <input id="hub-name-input" type="text" class="form-control" placeholder="VD: Sảnh Tòa A2 - ĐH Kinh Tế Quốc Dân" required />
+                    </div>
+                    <div>
+                      <label class="form-label" for="hub-uni-input">Khu vực / Trường:</label>
+                      <input id="hub-uni-input" type="text" class="form-control" placeholder="VD: ĐH Kinh Tế Quốc Dân" required />
+                    </div>
+                  </div>
+
+                  <div style="display:grid; grid-template-columns: 1.25fr 0.75fr; gap:0.6rem;">
+                    <div>
+                      <label class="form-label" for="hub-spot-input">Vị trí đứng nhận cụ thể (Hiển thị cho khách):</label>
+                      <input id="hub-spot-input" type="text" class="form-control" placeholder="VD: Bàn nhận đồ cạnh cầu thang sảnh A2" required />
+                    </div>
+                    <div>
+                      <label class="form-label" for="hub-travel-input">🛵 Phút xe chạy từ bếp:</label>
+                      <input id="hub-travel-input" type="number" min="1" max="180" class="form-control" value="15" required />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label class="form-label" for="hub-shipper-input">Nhân sự / Xe giao phụ trách:</label>
+                    <input id="hub-shipper-input" type="text" class="form-control" placeholder="VD: Hoàng Văn Long (Xe thùng giữ nhiệt #06)" required />
+                  </div>
+
+                  <label style="display:flex; align-items:center; gap:0.45rem; font-size:0.82rem; font-weight:700; cursor:pointer;">
+                    <input id="hub-active-input" type="checkbox" checked style="width:16px; height:16px; accent-color:var(--green-600);" />
+                    <span>Mở điểm nhận này cho khách chọn đặt đơn</span>
+                  </label>
+
+                  <div style="display:flex; gap:0.5rem;">
+                    <button type="submit" class="btn btn-primary btn-sm" style="flex:1;">💾 Lưu địa điểm nhận</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="resetHubForm()">Hủy</button>
+                  </div>
+                </div>
+              </form>
+
+              <div class="table-responsive" style="margin-top:1rem;">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Địa Điểm & Khu Vực</th>
+                      <th>Phút Đi Đường & Shipper</th>
+                      <th>Trạng Thái</th>
+                      <th>Thao Tác</th>
+                    </tr>
+                  </thead>
+                  <tbody id="admin-hubs-config-tbody"></tbody>
+                </table>
               </div>
             </div>
           </div>
         </section>
 
-        <!-- ==================== TAB 6: ĐIỀU PHỐI GỘP ĐƠN VẬN CHUYỂN ==================== -->
-        <section id="pane-TAB_HUB" class="hidden">
+        <!-- ==================== TAB 7: KHO DỮ LIỆU LỊCH SỬ (DATA WAREHOUSE) ==================== -->
+        <section id="pane-TAB_ARCHIVE" class="hidden">
           <div class="admin-panel-card">
-            <div class="section-header">
+            <div class="section-header" style="margin-bottom:1rem;">
               <div>
-                <h3 style="font-size:1.15rem; font-weight:800; color:var(--green-900);">🚚 Điều Phối Điểm Nhận Hàng & Gộp Đơn Vận Chuyển</h3>
-                <p style="font-size:0.82rem; color:var(--text-secondary);">Tự động gom nhóm đơn hàng theo từng địa điểm nhận & ca giao để điều phối 1 chuyến nhiều đơn.</p>
+                <h3 style="font-size:1.15rem; font-weight:800; color:var(--green-900);">
+                  🗄️ Kho Lưu Trữ Dữ Liệu Lịch Sử & Phân Tích Nhu Cầu
+                </h3>
+                <p style="font-size:0.81rem; color:var(--text-secondary);">
+                  Nơi lưu trữ vĩnh viễn toàn bộ đơn hàng của những ngày đã qua (không làm nhiễu số liệu nấu nướng của ngày hiện tại). Hỗ trợ lọc theo ngày và xuất báo cáo Excel/CSV.
+                </p>
               </div>
-              <div style="display:flex; align-items:center; gap:0.65rem; flex-wrap:wrap;">
-                <button type="button" class="btn btn-outline btn-sm" onclick="switchAdminTab('TAB_CONFIG')">⚙️ Thêm / Sửa điểm giao & ca ăn</button>
-                <label class="form-label" style="margin:0;">Ca giao hàng:</label>
-                <select class="form-control admin-shift-filter-select" style="min-width:220px;" onchange="handleAdminShiftFilterChange(this.value)"></select>
+              <div style="display:flex; align-items:center; gap:0.55rem; flex-wrap:wrap;">
+                <label class="form-label" style="margin:0;">Từ ngày:</label>
+                <input id="archive-from-date" type="date" class="form-control" style="width:auto;" onchange="renderAdminArchiveTab()" />
+                <label class="form-label" style="margin:0;">Đến ngày:</label>
+                <input id="archive-to-date" type="date" class="form-control" style="width:auto;" onchange="renderAdminArchiveTab()" />
+                <button type="button" class="btn btn-outline btn-sm" onclick="clearArchiveDateFilter()">Tất cả ngày cũ</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="exportArchiveCSV()">📥 Xuất Excel (CSV)</button>
               </div>
             </div>
 
-            <div id="admin-hub-density-grid" class="hub-grid"></div>
+            <!-- Thống kê tổng hợp từ Kho Lịch Sử -->
+            <div id="archive-summary-cards" class="archive-summary-grid"></div>
+
+            <!-- Tổng hợp theo từng ngày đã chốt -->
+            <div id="archive-daily-breakdown" style="margin: 1.15rem 0;"></div>
+
+            <!-- Bảng chi tiết các đơn lưu kho -->
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Ngày Phục Vụ</th>
+                    <th>Mã Đơn & Giờ Đặt</th>
+                    <th>Khách Hàng & SĐT</th>
+                    <th>Ca Nhận</th>
+                    <th>Địa Điểm Giao</th>
+                    <th>Chi Tiết Món Ăn</th>
+                    <th>Trạng Thái</th>
+                    <th>Doanh Thu</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-archive-tbody"></tbody>
+              </table>
+            </div>
           </div>
         </section>
+
       </div>
     </main>
   </div>
@@ -669,7 +759,7 @@
   <!-- Toast thông báo -->
   <div id="toast-container" class="toast-container"></div>
 
-  <!-- Footer gọn gàng -->
+  <!-- Footer -->
   <footer class="site-footer">
     <div class="container footer-inner">
       <div>

@@ -60,14 +60,16 @@ function doPost(e) {
     }
     orderSheet.clearContents();
     orderSheet.appendRow([
+      'Ngày Phục Vụ',
       'Mã Đơn',
-      'Thời Gian Đặt',
+      'Giờ Đặt',
       'Họ Tên Khách Hàng',
       'Số Điện Thoại',
       'Ca Ăn',
-      'Điểm Tập Kết Trường ĐH',
+      'Điểm Nhận Hàng',
       'Chi Tiết Món Ăn',
       'Tổng Thanh Toán (VNĐ)',
+      'Trạng Thái Kiểm Soát',
       'Hình Thức Thanh Toán'
     ]);
 
@@ -80,14 +82,16 @@ function doPost(e) {
       const itemsText = (o.items || []).map(i => (dishMap[i.dishId] || i.dishId) + ' (x' + i.quantity + ')').join(', ');
       const total = (o.items || []).reduce((sum, i) => sum + (Number(i.price) * Number(i.quantity)), 0);
       orderSheet.appendRow([
+        o.serviceDate || '',
         o.id,
-        o.createdAt,
+        o.orderTime || o.createdAt || '',
         o.customerName,
         o.customerPhone,
         o.shiftId,
         o.hubId,
         itemsText,
         total,
+        o.fulfillmentStatus || 'NEW',
         o.paymentMethod
       ]);
     });
