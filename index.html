@@ -7,7 +7,7 @@
   <meta name="description" content="Bếp Xanh phục vụ suất ăn đặt trước (Pre-order) cho sinh viên và giảng viên các trường đại học tại Hà Nội. Khóa đơn trước 2-3h, nấu Just-in-Time nóng hổi, miễn phí giao gộp điểm tập kết." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="index.css" />
 </head>
 <body>
@@ -18,35 +18,35 @@
       <a href="#" class="brand-logo" onclick="switchAppMode('CUSTOMER'); return false;">
         <div class="brand-icon">🌿</div>
         <div class="brand-text-wrap">
-          <span class="brand-name">BẾP XANH</span>
-          <span class="brand-tagline">Pre-order & Just-in-Time • Khu vực ĐH Hà Nội</span>
+          <span class="brand-name">Bếp Xanh</span>
+          <span class="brand-tagline">Bếp đặt trước Just-in-Time • Cụm Đại học Hà Nội</span>
         </div>
       </a>
 
       <!-- Chuyển đổi 2 phân hệ: Khách hàng & Người quản lý -->
       <nav class="mode-switcher" aria-label="Chuyển đổi phân hệ">
         <button id="mode-btn-customer" class="mode-btn active" onclick="switchAppMode('CUSTOMER')">
-          🍱 Giao diện Đặt món (Khách hàng)
+          🍱 Đặt suất ăn (Sinh viên & GV)
         </button>
         <button id="mode-btn-admin" class="mode-btn" onclick="switchAppMode('ADMIN')">
-          📊 Quản lý Bếp & Điều phối (Admin)
+          📊 Điều phối Bếp & Định mức BOM (Admin)
         </button>
       </nav>
 
       <!-- Đồng hồ giả lập kiểm thử khóa đơn & Giỏ hàng -->
       <div class="navbar-actions">
         <div class="clock-pill" title="Thay đổi giờ giả lập để kiểm tra tính năng tự động khóa đơn trước giờ ăn 2.5 tiếng">
-          <span>⏰ Giờ hệ thống:</span>
+          <span>⏰ Giờ bếp:</span>
           <select id="sim-clock-select" class="clock-select" onchange="handleSimulatedTimeChange(this.value)">
             <option value="08:15">08:15 (Mở cả Ca Trưa & Tối)</option>
-            <option value="09:30">09:30 (Đã khóa Ca Trưa, Mở Ca Tối)</option>
+            <option value="09:30">09:30 (Khóa Ca Trưa, Mở Ca Tối)</option>
             <option value="14:45">14:45 (Mở Ca Tối 18:00)</option>
             <option value="16:00">16:00 (Đã khóa cả 2 ca)</option>
           </select>
         </div>
 
         <button class="cart-trigger-btn" onclick="switchAppMode('CUSTOMER'); document.getElementById('preorder-cart-box').scrollIntoView({behavior:'smooth'});">
-          <span>🛒 Đơn đặt trước</span>
+          <span>🧺 Phiếu đặt</span>
           <span id="nav-cart-count" class="cart-count-badge">1</span>
         </button>
       </div>
@@ -61,62 +61,70 @@
     <section class="hero-section">
       <div class="container">
         <div class="hero-grid">
-          <div>
-            <span class="badge badge-green" style="margin-bottom: 0.75rem;">
-              ✨ Mô hình Bếp Tinh Gọn Pre-order & Just-in-Time tại các Trường Đại học Hà Nội
-            </span>
-            <h1 class="hero-title">
-              Đặt Trước Suất Ăn Tươi Ngon, <span class="highlight">Nấu Vừa Đủ Đúng Lúc</span> — Nhận Nhanh Tại Cổng Trường
-            </h1>
-            <p class="hero-subtitle">
-              Dành riêng cho sinh viên & cán bộ giảng viên Bách Khoa, Kinh Tế Quốc Dân, Xây Dựng, ĐH Quốc Gia. Chốt đơn trước giờ ăn 2.5 tiếng để Bếp Xanh chuẩn bị nguyên liệu tươi chuẩn xác 100%, miễn phí vận chuyển nhờ giao gộp theo điểm tập kết.
-            </p>
+          <div class="hero-editorial">
+            <div>
+              <div class="hero-kicker">
+                <span class="hero-kicker-dot"></span>
+                <span>Bếp ăn tinh gọn phục vụ Bách Khoa • Kinh Tế Quốc Dân • Xây Dựng • ĐH Quốc Gia</span>
+              </div>
+              <h1 class="hero-title">
+                Đặt trước bữa trưa & tối, nấu vừa đủ đúng giờ xuất bếp, nhận tại cổng trường.
+              </h1>
+              <p class="hero-subtitle">
+                Chốt đơn trước giờ ăn 2.5 tiếng giúp Bếp Xanh chuẩn bị nguyên liệu tươi theo đúng định mức từng suất, không tồn dư thực phẩm và miễn phí giao hàng nhờ gộp chuyến theo điểm tập kết cố định.
+              </p>
+            </div>
 
             <div class="value-pillars">
               <div class="pillar-card">
-                <div class="pillar-title">⏳ Khóa đơn trước 2.5h</div>
-                <div class="pillar-desc">Chốt số lượng sớm giúp bếp mua nguyên liệu tươi trong ngày, không lo thừa/thiếu.</div>
+                <span class="pillar-step-time">BƯỚC 01 • TRƯỚC 2.5 GIỜ</span>
+                <div class="pillar-title">Chốt sổ & Tổng hợp BOM</div>
+                <div class="pillar-desc">Khóa đơn lúc 09:00 (ca trưa) và 15:30 (ca tối) để cân đúng số gram thịt, rau, gạo tươi.</div>
               </div>
               <div class="pillar-card">
-                <div class="pillar-title">🔥 Nấu chuẩn Just-in-Time</div>
-                <div class="pillar-desc">Canh chuẩn phút chế biến để món ăn vừa chín tới lúc đóng thùng giữ nhiệt xuất bếp.</div>
+                <span class="pillar-step-time">BƯỚC 02 • JUST-IN-TIME</span>
+                <div class="pillar-title">Bật bếp nấu chuẩn phút</div>
+                <div class="pillar-desc">Tính ngược thời gian chế biến từng món để cơm nóng vừa chín tới lúc đóng thùng giữ nhiệt.</div>
               </div>
               <div class="pillar-card">
-                <div class="pillar-title">📍 Giao gộp cổng trường</div>
-                <div class="pillar-desc">Nhận món nhanh tại cổng trường/KTX cố định, rõ giá, 0đ phí giao lẻ từng đơn.</div>
+                <span class="pillar-step-time">BƯỚC 03 • ĐÚNG GIỜ ĂN</span>
+                <div class="pillar-title">Giao gộp 5 cổng trường</div>
+                <div class="pillar-desc">Xe giữ nhiệt giao một chuyến tới điểm hẹn cố định, nhận món trong 30 giây, 0đ phí ship lẻ.</div>
               </div>
             </div>
           </div>
 
           <!-- Khung Cấu hình Ca ăn & Điểm nhận hàng cố định -->
           <div class="cutoff-card">
-            <div class="cutoff-header">
-              <span style="font-weight:800; font-size:0.95rem; color:var(--green-900);">🎯 Thiết lập Ca ăn & Điểm nhận</span>
-              <span id="cutoff-status-badge" class="badge badge-green">🟢 Đang mở đặt trước</span>
-            </div>
-
-            <div class="cutoff-timer-box">
-              <div>
-                <div class="timer-label">Trạng thái khóa sổ Pre-order (Trước 2.5h)</div>
-                <div id="cutoff-countdown-text" class="timer-value">Còn 45 phút nữa chốt đơn</div>
-              </div>
-              <span style="font-size:1.6rem;">⏱️</span>
-            </div>
-
-            <div class="selector-group">
-              <div>
-                <label class="form-label" for="customer-shift-select">1. Chọn khung giờ nhận suất ăn (Ca ăn):</label>
-                <select id="customer-shift-select" class="form-control" onchange="handleCustomerShiftChange(this.value)"></select>
+            <div>
+              <div class="cutoff-header">
+                <span class="cutoff-title">Bảng Chốt Ca & Điểm Nhận Hàng</span>
+                <span id="cutoff-status-badge" class="badge badge-green">🟢 Đang mở đặt trước</span>
               </div>
 
-              <div>
-                <label class="form-label" for="customer-hub-select">2. Chọn điểm tập kết cố định tại trường Đại học:</label>
-                <select id="customer-hub-select" class="form-control" onchange="handleCustomerHubChange(this.value)"></select>
-                <div id="selected-hub-spot-note" style="font-size:0.75rem; color:var(--green-800); margin-top:0.35rem; font-weight:600;"></div>
+              <div class="cutoff-timer-box">
+                <div>
+                  <div class="timer-label">Thời hạn khóa sổ Pre-order (Trước giờ giao 2.5 tiếng)</div>
+                  <div id="cutoff-countdown-text" class="timer-value">Còn 45 phút nữa chốt đơn</div>
+                </div>
+                <span style="font-size:1.5rem;">⏱️</span>
+              </div>
+
+              <div class="selector-group">
+                <div>
+                  <label class="form-label" for="customer-shift-select">1. Chọn ca ăn muốn đặt trước:</label>
+                  <select id="customer-shift-select" class="form-control" onchange="handleCustomerShiftChange(this.value)"></select>
+                </div>
+
+                <div>
+                  <label class="form-label" for="customer-hub-select">2. Chọn điểm tập kết nhận món tại trường Đại học:</label>
+                  <select id="customer-hub-select" class="form-control" onchange="handleCustomerHubChange(this.value)"></select>
+                  <div id="selected-hub-spot-note" style="font-size:0.76rem; color:var(--green-800); margin-top:0.35rem; font-weight:600;"></div>
+                </div>
               </div>
             </div>
 
-            <p id="cutoff-detail-note" style="font-size:0.75rem; color:var(--text-secondary); margin-top:0.75rem; padding-top:0.65rem; border-top:1px dashed var(--border-color);"></p>
+            <p id="cutoff-detail-note" style="font-size:0.75rem; color:var(--text-secondary); margin-top:0.85rem; padding-top:0.65rem; border-top:1px dashed var(--border-strong);"></p>
           </div>
         </div>
       </div>
@@ -131,7 +139,7 @@
             <div class="section-header">
               <div>
                 <h2 class="section-title">Thực Đơn Đặt Trước Hôm Nay</h2>
-                <p style="font-size:0.82rem; color:var(--text-secondary);">Hình ảnh, giá bán & định lượng được đồng bộ trực tiếp từ hệ thống Quản lý Bếp Xanh</p>
+                <p style="font-size:0.82rem; color:var(--text-secondary);">Định lượng nguyên liệu BOM, ảnh món ăn và giá bán cập nhật trực tiếp từ Quản lý Bếp Xanh</p>
               </div>
               <div id="customer-category-tabs" class="category-tabs"></div>
             </div>
@@ -143,8 +151,8 @@
           <aside class="order-sidebar" id="preorder-cart-box">
             <div class="cart-panel">
               <div class="cart-header">
-                <h3 style="font-size:1.05rem; font-weight:800; color:var(--green-900);">🧺 Phiếu Đặt Trước Của Bạn</h3>
-                <span class="badge badge-orange">Freeship Điểm Tập Kết</span>
+                <h3 class="cart-title">Phiếu Đặt Suất Ăn</h3>
+                <span class="badge badge-orange">0đ Ship Gộp Điểm</span>
               </div>
 
               <div id="cart-items-container" class="cart-items-list"></div>
@@ -237,15 +245,15 @@
         <!-- Banner Quản lý -->
         <div class="admin-header-banner">
           <div>
-            <span class="badge badge-orange" style="margin-bottom:0.4rem;">BẾP XANH OPERATIONS CENTER</span>
-            <h2 style="font-size:1.45rem; font-weight:800;">Hệ Thống Quản Trị Thực Đơn, Định Mức BOM, Dự Trù JIT & Gộp Đơn</h2>
-            <p style="font-size:0.84rem; opacity:0.9;">Dữ liệu liên thông thời gian thực từ các đơn đặt trước của sinh viên & giảng viên tại 5 điểm tập kết trường Đại học.</p>
+            <span class="badge badge-orange" style="margin-bottom:0.45rem;">TRUNG TÂM ĐIỀU PHỐI BẾP XANH</span>
+            <h2 class="admin-banner-title">Quản Trị Thực Đơn, Định Mức BOM, Dự Trù Vật Tư JIT & Gộp Đơn Đại Học</h2>
+            <p style="font-size:0.84rem; opacity:0.9; margin-top:0.2rem;">Dữ liệu liên thông thời gian thực từ các đơn đặt trước của sinh viên & giảng viên tại 5 điểm tập kết trường Đại học.</p>
           </div>
           <div style="display:flex; align-items:center; gap:0.65rem; flex-wrap:wrap;">
-            <button class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.12); color:#fff; border-color:rgba(255,255,255,0.3);" onclick="syncFromCloudNow()">
+            <button class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.12); color:#fff; border-color:rgba(255,255,255,0.35);" onclick="syncFromCloudNow()">
               ☁️ Đồng bộ Cloud ngay
             </button>
-            <button class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.12); color:#fff; border-color:rgba(255,255,255,0.3);" onclick="resetDemoData()">
+            <button class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.12); color:#fff; border-color:rgba(255,255,255,0.35);" onclick="resetDemoData()">
               🔄 Khôi phục dữ liệu mẫu
             </button>
             <button class="btn btn-accent btn-sm" onclick="switchAppMode('CUSTOMER')">
