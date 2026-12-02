@@ -1,31 +1,75 @@
 /* ==========================================================================
-   BẾP XANH - PRODUCTION & DISPATCH OPERATIONS ENGINE (app.js)
-   Bao gồm trọn vẹn các nghiệp vụ cốt lõi:
-   1. Tách biệt Dữ liệu Vận hành Trong Ngày (serviceDate) & Tự động Reset Ngày Mới
-   2. Đặt trước thông minh cho Hôm nay hoặc Ngày mai (Customer View)
-   3. Quy đổi ngược Giờ Hẹn Nhận -> Giờ Đóng Thùng -> Giờ Xuất Xe theo Phút Đi Đường
-   4. Biểu đồ Dòng đơn đổ về & Kiểm đếm 2 lớp Chống Sót Đơn (Đóng thùng -> Xuất xe -> Giao khách)
-   5. Dự báo Vật tư Auto-MRP & Lịch nấu Just-in-Time khớp chuyến xe sớm nhất
-   6. Thiết lập linh động Thực đơn, Ảnh, BOM, Ca nhận & Địa điểm giao
-   7. Kho Dữ Liệu Lịch Sử (Data Warehouse) lọc theo ngày & Xuất báo cáo Excel (CSV)
+   BẾP XANH - REAL-TIME CLOCK & STREAMLINED OPERATIONS ENGINE (app.js)
+   - Đồng hồ thời gian thực chuẩn giờ Việt Nam (GMT+7 / Asia/Ho_Chi_Minh)
+   - Tự động đếm ngược chốt ca từng giây trên trang Đặt món
+   - Tự động chốt sổ cuối ngày lúc 00:00:00: Đơn cũ tự lưu Kho Lịch Sử, ngày mới reset về 0
+   - Ngày phục vụ (serviceDate) gắn bất biến cho từng đơn — không bao giờ trôi ngày
+   - 4 Tab Quản lý tinh gọn:
+     1. Đơn trong ngày & Kế hoạch Sản xuất/Giao hàng (Làm bao nhiêu, Lúc nào làm, Lúc nào giao, Lúc nào xong)
+     2. Thực đơn & Hình ảnh
+     3. Ca nhận & Điểm giao
+     4. Kho Dữ Liệu Lịch Sử & Xuất Excel (CSV)
    ========================================================================== */
 
-const STORAGE_KEY = 'bep_xanh_app_state_v3';
-const LOADING_BUFFER_MINS = 5; // 5 phút bốc xếp thùng giữ nhiệt lên xe
+const STORAGE_KEY = 'bep_xanh_app_state_v4';
+const VN_TIMEZONE = 'Asia/Ho_Chi_Minh';
 
-// Tiện ích xử lý Ngày (YYYY-MM-DD) theo giờ địa phương
 function pad2(num) {
   return String(num).padStart(2, '0');
 }
 
-function getRealTodayISO() {
+// Lấy ngày giờ chuẩn Việt Nam (GMT+7) theo thời gian thực
+function getNowVN() {
   const now = new Date();
-  return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: VN_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false
+  }).formatToParts(now);
+
+  const map = {};
+  parts.forEach(p => { map[p.type] = p.value; });
+
+  const year = Number(map.year);
+  const month = Number(map.month);
+  const day = Number(map.day);
+  const hour = Number(map.hour === '24' ? '0' : map.hour);
+  const minute = Number(map.minute);
+  const second = Number(map.second);
+
+  const isoDate = `${year}-${pad2(month)}-${pad2(day)}`;
+  const timeStr = `${pad2(hour)}:${pad2(minute)}:${pad2(second)}`;
+  const shortTimeStr = `${pad2(hour)}:${pad2(minute)}`;
+  const totalSeconds = hour * 3600 + minute * 60 + second;
+
+  const weekdayLabel = new Intl.DateTimeFormat('vi-VN', {
+    timeZone: VN_TIMEZONE,
+    weekday: 'long'
+  }).format(now);
+
+  return {
+    year,
+    month,
+    day,
+    hour,
+    minute,
+    second,
+    isoDate,
+    timeStr,
+    shortTimeStr,
+    totalSeconds,
+    weekdayLabel
+  };
 }
 
 function addDaysISO(isoDateStr, deltaDays) {
-  const parts = (isoDateStr || getRealTodayISO()).split('-').map(Number);
-  const dt = new Date(parts[0], (parts[1] || 1) - 1, parts[2] || 1);
+  const [y, m, d] = (isoDateStr || getNowVN().isoDate).split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
   dt.setDate(dt.getDate() + deltaDays);
   return `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
 }
@@ -42,73 +86,71 @@ function formatShortDateVN(isoDateStr) {
   return `${d}/${m}`;
 }
 
+function formatSecondsHMS(totalSec) {
+  const s = Math.max(0, Math.floor(totalSec));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
+  return `${pad2(hrs)}:${pad2(mins)}:${pad2(secs)}`;
+}
+
+function timeToMinutes(timeStr) {
+  if (!timeStr || !timeStr.includes(':')) return 0;
+  const [h, m] = timeStr.split(':').map(Number);
+  return h * 60 + m;
+}
+
+function minutesToTimeStr(totalMinutes) {
+  const normalized = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
+  return `${pad2(Math.floor(normalized / 60))}:${pad2(normalized % 60)}`;
+}
+
 // Thư viện ảnh món ăn mẫu
 const PRESET_IMAGES = [
-  {
-    id: 'preset-ga-nuong',
-    label: 'Cơm Gà Nướng Sả',
-    url: 'https://images.unsplash.com/photo-1598515214211-89d3c73ae83b?auto=format&fit=crop&w=800&q=80'
-  },
-  {
-    id: 'preset-bo-tieu',
-    label: 'Cơm Bò Sốt Tiêu Đen',
-    url: 'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=800&q=80'
-  },
-  {
-    id: 'preset-ca-hoi',
-    label: 'Cá Hồi Áp Chảo',
-    url: 'https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=800&q=80'
-  },
-  {
-    id: 'preset-suon-nuong',
-    label: 'Sườn Non Nướng BBQ',
-    url: 'https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?auto=format&fit=crop&w=800&q=80'
-  },
-  {
-    id: 'preset-uc-ga',
-    label: 'Bowl Ức Gà Eat Clean',
-    url: 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=800&q=80'
-  },
-  {
-    id: 'preset-com-tam',
-    label: 'Suất Ăn Đầy Đặn',
-    url: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=80'
-  }
+  { id: 'preset-ga', label: 'Cơm Gà Nướng Sả', url: 'https://images.unsplash.com/photo-1598515214211-89d3c73ae83b?auto=format&fit=crop&w=800&q=80' },
+  { id: 'preset-bo', label: 'Cơm Bò Sốt Tiêu Đen', url: 'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=800&q=80' },
+  { id: 'preset-ca', label: 'Cá Hồi Áp Chảo', url: 'https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=800&q=80' },
+  { id: 'preset-suon', label: 'Sườn Non Nướng BBQ', url: 'https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?auto=format&fit=crop&w=800&q=80' },
+  { id: 'preset-ucga', label: 'Bowl Ức Gà Eat Clean', url: 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=800&q=80' },
+  { id: 'preset-com', label: 'Suất Ăn Đầy Đặn', url: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=80' }
 ];
 
-// Ca nhận hàng mặc định
+// Danh sách Ca nhận hàng mặc định (kèm giờ chốt, giờ bắt đầu giao, giờ xong ca)
 const DEFAULT_SHIFTS = [
   {
     id: 'LUNCH_1130',
     name: 'Ca Trưa (Giao 11:30 - 12:00)',
     shortName: 'Ca Trưa 11:30',
-    deliveryHour: 11,
-    deliveryMinute: 30,
     cutoffHour: 9,
     cutoffMinute: 0,
+    deliveryHour: 11,
+    deliveryMinute: 30,
+    endHour: 12,
+    endMinute: 0,
     active: true
   },
   {
     id: 'DINNER_1800',
     name: 'Ca Tối (Giao 18:00 - 18:30)',
     shortName: 'Ca Tối 18:00',
-    deliveryHour: 18,
-    deliveryMinute: 0,
     cutoffHour: 15,
     cutoffMinute: 30,
+    deliveryHour: 18,
+    deliveryMinute: 0,
+    endHour: 18,
+    endMinute: 30,
     active: true
   }
 ];
 
-// Địa điểm nhận hàng mặc định kèm Thời gian di chuyển từ bếp (travelMinutes)
+// Danh sách Địa điểm nhận hàng mặc định
 const DEFAULT_HUBS = [
   {
     id: 'HUB_BK_TDN',
     name: 'Cổng Trần Đại Nghĩa - ĐH Bách Khoa HN',
     university: 'ĐH Bách Khoa Hà Nội',
     spotNote: 'Bốt bảo vệ cổng Trần Đại Nghĩa (cạnh cây ATM)',
-    shipperName: 'Nguyễn Văn Hùng (Xe giữ nhiệt #01)',
-    travelMinutes: 8,
+    travelMinutes: 10,
     active: true
   },
   {
@@ -116,17 +158,7 @@ const DEFAULT_HUBS = [
     name: 'Cổng Parabol Giải Phóng - ĐH Bách Khoa HN',
     university: 'ĐH Bách Khoa Hà Nội',
     spotNote: 'Sảnh bên phải cổng Parabol Giải Phóng',
-    shipperName: 'Trần Quốc Tuấn (Xe giữ nhiệt #02)',
-    travelMinutes: 10,
-    active: true
-  },
-  {
-    id: 'HUB_XD_KTX',
-    name: 'Ký túc xá ĐH Xây Dựng (Phố Trần Đại Nghĩa)',
-    university: 'ĐH Xây Dựng Hà Nội',
-    spotNote: 'Cổng chính KTX Xây Dựng',
-    shipperName: 'Phạm Hoàng Nam (Xe giữ nhiệt #04)',
-    travelMinutes: 9,
+    travelMinutes: 12,
     active: true
   },
   {
@@ -134,8 +166,15 @@ const DEFAULT_HUBS = [
     name: 'Sảnh Tòa A1 - ĐH Kinh Tế Quốc Dân (NEU)',
     university: 'ĐH Kinh Tế Quốc Dân',
     spotNote: 'Bàn nhận đồ Bếp Xanh đối diện sảnh A1',
-    shipperName: 'Lê Minh Đức (Xe giữ nhiệt #03)',
-    travelMinutes: 12,
+    travelMinutes: 15,
+    active: true
+  },
+  {
+    id: 'HUB_XD_KTX',
+    name: 'Ký túc xá ĐH Xây Dựng (Phố Trần Đại Nghĩa)',
+    university: 'ĐH Xây Dựng Hà Nội',
+    spotNote: 'Cổng chính KTX Xây Dựng',
+    travelMinutes: 10,
     active: true
   },
   {
@@ -143,8 +182,7 @@ const DEFAULT_HUBS = [
     name: 'Cổng chính ĐH Quốc Gia HN (144 Xuân Thủy)',
     university: 'ĐH Quốc Gia Hà Nội',
     spotNote: 'Khu vực nhà chờ xe buýt cổng Xuân Thủy',
-    shipperName: 'Vũ Đình Khoa (Xe giữ nhiệt #05)',
-    travelMinutes: 32,
+    travelMinutes: 30,
     active: true
   }
 ];
@@ -152,26 +190,21 @@ const DEFAULT_HUBS = [
 const DEFAULT_CLOUD_API_URL = 'https://script.google.com/macros/s/AKfycbwxg6_oRfOWpwWWStPFOfTZaWrn-dGOdJiFiFyRrF77yUytfd3ONIc6t8IfUSWILAuC-w/exec';
 
 function buildInitialState() {
-  const todayISO = getRealTodayISO();
+  const todayISO = getNowVN().isoDate;
   const yesterdayISO = addDaysISO(todayISO, -1);
   const twoDaysAgoISO = addDaysISO(todayISO, -2);
 
   return {
     cloudApiUrl: DEFAULT_CLOUD_API_URL,
-    lastSystemRealDate: todayISO,
-    simulatedDate: todayISO,
-    simulatedTime: '08:15',
-    customerDateMode: 'TODAY', // 'TODAY' hoặc 'TOMORROW'
+    customerDateMode: 'TODAY',
     selectedShiftId: 'LUNCH_1130',
     selectedHubId: 'HUB_BK_TDN',
     selectedCategory: 'ALL',
     adminActiveTab: 'TAB_ORDERS',
-    adminFilterShiftId: 'LUNCH_1130',
     adminOrdersFilter: 'ALL',
     editingDishId: null,
     editingShiftId: null,
     editingHubId: null,
-    bomSelectedDishId: 'DISH_01',
     shifts: JSON.parse(JSON.stringify(DEFAULT_SHIFTS)),
     hubs: JSON.parse(JSON.stringify(DEFAULT_HUBS)),
     dishes: [
@@ -181,16 +214,9 @@ function buildInitialState() {
         category: 'Cơm Đầy Đặn',
         price: 42000,
         calories: '620 kcal',
-        prepMinutesPerPortion: 2.5,
         available: true,
         description: 'Đùi gà góc tư ướp sả tươi & mật ong rừng nướng vàng da, ăn kèm cơm gạo tám ST25, bông cải xanh luộc và canh rong biển.',
-        image: 'https://images.unsplash.com/photo-1598515214211-89d3c73ae83b?auto=format&fit=crop&w=800&q=80',
-        bom: [
-          { id: 'b1', name: 'Thịt đùi gà tươi', amount: 180, unit: 'gram' },
-          { id: 'b2', name: 'Gạo tám thơm ST25', amount: 130, unit: 'gram' },
-          { id: 'b3', name: 'Bông cải xanh & cà rốt', amount: 90, unit: 'gram' },
-          { id: 'b4', name: 'Sốt ướp sả mật ong', amount: 25, unit: 'ml' }
-        ]
+        image: 'https://images.unsplash.com/photo-1598515214211-89d3c73ae83b?auto=format&fit=crop&w=800&q=80'
       },
       {
         id: 'DISH_02',
@@ -198,16 +224,9 @@ function buildInitialState() {
         category: 'Cơm Đầy Đặn',
         price: 48000,
         calories: '650 kcal',
-        prepMinutesPerPortion: 3.0,
         available: true,
         description: 'Thăn bò Úc thái vuông áp chảo lửa lớn cùng ớt chuông Đà Lạt, hành tây và sốt tiêu đen Phú Quốc đậm vị.',
-        image: 'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=800&q=80',
-        bom: [
-          { id: 'b5', name: 'Thăn bò Úc tươi', amount: 150, unit: 'gram' },
-          { id: 'b6', name: 'Gạo tám thơm ST25', amount: 130, unit: 'gram' },
-          { id: 'b7', name: 'Ớt chuông & hành tây', amount: 85, unit: 'gram' },
-          { id: 'b8', name: 'Sốt tiêu đen đặc biệt', amount: 30, unit: 'ml' }
-        ]
+        image: 'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=800&q=80'
       },
       {
         id: 'DISH_03',
@@ -215,16 +234,9 @@ function buildInitialState() {
         category: 'Healthy & Eat Clean',
         price: 55000,
         calories: '540 kcal',
-        prepMinutesPerPortion: 3.5,
         available: true,
         description: 'Cá hồi Nauy phi lê áp chảo giòn da, rưới sốt chanh leo thanh mát, dùng kèm cơm gạo lứt tím than và đậu cô ve.',
-        image: 'https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=800&q=80',
-        bom: [
-          { id: 'b9', name: 'Cá hồi Nauy phi lê', amount: 140, unit: 'gram' },
-          { id: 'b10', name: 'Gạo lứt tím than', amount: 120, unit: 'gram' },
-          { id: 'b11', name: 'Bông cải xanh & cà rốt', amount: 100, unit: 'gram' },
-          { id: 'b12', name: 'Sốt chanh leo tươi', amount: 25, unit: 'ml' }
-        ]
+        image: 'https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=800&q=80'
       },
       {
         id: 'DISH_04',
@@ -232,16 +244,9 @@ function buildInitialState() {
         category: 'Cơm Đầy Đặn',
         price: 45000,
         calories: '680 kcal',
-        prepMinutesPerPortion: 2.8,
         available: true,
         description: 'Sườn non heo chọn lọc nướng sốt BBQ Hàn Quốc mềm mọng, kèm kim chi cải thảo nhà làm và trứng ốp la.',
-        image: 'https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?auto=format&fit=crop&w=800&q=80',
-        bom: [
-          { id: 'b13', name: 'Sườn non heo tươi', amount: 170, unit: 'gram' },
-          { id: 'b14', name: 'Gạo tám thơm ST25', amount: 130, unit: 'gram' },
-          { id: 'b15', name: 'Trứng gà ta', amount: 1, unit: 'quả' },
-          { id: 'b16', name: 'Kim chi & rau củ luộc', amount: 80, unit: 'gram' }
-        ]
+        image: 'https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?auto=format&fit=crop&w=800&q=80'
       },
       {
         id: 'DISH_05',
@@ -249,51 +254,29 @@ function buildInitialState() {
         category: 'Healthy & Eat Clean',
         price: 40000,
         calories: '460 kcal',
-        prepMinutesPerPortion: 2.0,
         available: true,
-        description: 'Suất ăn giàu đạm ít béo cho sinh viên & giảng viên giữ dáng: ức gà thảo mộc mềm ngọt, ngô ngọt, trứng luộc lòng đào.',
-        image: 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=800&q=80',
-        bom: [
-          { id: 'b17', name: 'Ức gà phi lê tươi', amount: 160, unit: 'gram' },
-          { id: 'b18', name: 'Gạo lứt tím than', amount: 110, unit: 'gram' },
-          { id: 'b19', name: 'Trứng gà ta', amount: 1, unit: 'quả' },
-          { id: 'b20', name: 'Xà lách & ngô ngọt', amount: 100, unit: 'gram' }
-        ]
+        description: 'Suất ăn giàu đạm ít béo cho sinh viên & giảng viên: ức gà thảo mộc mềm ngọt, ngô ngọt, trứng luộc lòng đào.',
+        image: 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=800&q=80'
       }
     ],
     orders: [
-      // === ĐƠN TRONG NGÀY HÔM NAY (ACTIVE OPERATIONS) ===
+      // === ĐƠN PHỤC VỤ HÔM NAY ===
       {
-        id: 'BX-1031',
+        id: 'BX-1041',
         serviceDate: todayISO,
-        orderTime: '07:20',
+        orderTime: '07:25',
         customerName: 'Vũ Ngọc Ánh (SV ĐH Quốc Gia)',
         customerPhone: '0904556677',
         shiftId: 'LUNCH_1130',
         hubId: 'HUB_QG_XT',
         paymentMethod: 'Chuyển khoản QR',
-        fulfillmentStatus: 'PACKED',
         items: [
           { dishId: 'DISH_03', quantity: 2, price: 55000 },
           { dishId: 'DISH_05', quantity: 2, price: 40000 }
         ]
       },
       {
-        id: 'BX-1032',
-        serviceDate: todayISO,
-        orderTime: '07:38',
-        customerName: 'Lê Hải Đăng (SV CNTT ĐHQG)',
-        customerPhone: '0989223344',
-        shiftId: 'LUNCH_1130',
-        hubId: 'HUB_QG_XT',
-        paymentMethod: 'Chuyển khoản QR',
-        fulfillmentStatus: 'NEW',
-        items: [
-          { dishId: 'DISH_01', quantity: 3, price: 42000 }
-        ]
-      },
-      {
-        id: 'BX-1033',
+        id: 'BX-1042',
         serviceDate: todayISO,
         orderTime: '07:45',
         customerName: 'Nguyễn Minh Hoàng (SV K67 CNTT)',
@@ -301,73 +284,54 @@ function buildInitialState() {
         shiftId: 'LUNCH_1130',
         hubId: 'HUB_BK_TDN',
         paymentMethod: 'Chuyển khoản QR',
-        fulfillmentStatus: 'PACKED',
         items: [
-          { dishId: 'DISH_01', quantity: 2, price: 42000 },
+          { dishId: 'DISH_01', quantity: 3, price: 42000 },
           { dishId: 'DISH_05', quantity: 1, price: 40000 }
         ]
       },
       {
-        id: 'BX-1034',
+        id: 'BX-1043',
         serviceDate: todayISO,
-        orderTime: '08:02',
-        customerName: 'ThS. Lê Thu Trang (Giảng viên Viện KT)',
-        customerPhone: '0912345678',
-        shiftId: 'LUNCH_1130',
-        hubId: 'HUB_BK_TDN',
-        paymentMethod: 'Chuyển khoản QR',
-        fulfillmentStatus: 'NEW',
-        items: [
-          { dishId: 'DISH_03', quantity: 2, price: 55000 },
-          { dishId: 'DISH_02', quantity: 1, price: 48000 }
-        ]
-      },
-      {
-        id: 'BX-1035',
-        serviceDate: todayISO,
-        orderTime: '08:08',
+        orderTime: '08:05',
         customerName: 'Phạm Hương Giang (CLB Sinh Viên NEU)',
         customerPhone: '0933445566',
         shiftId: 'LUNCH_1130',
         hubId: 'HUB_KTQD_A1',
         paymentMethod: 'Chuyển khoản QR',
-        fulfillmentStatus: 'NEW',
         items: [
           { dishId: 'DISH_01', quantity: 4, price: 42000 },
           { dishId: 'DISH_02', quantity: 2, price: 48000 }
         ]
       },
       {
-        id: 'BX-1036',
+        id: 'BX-1044',
         serviceDate: todayISO,
-        orderTime: '08:12',
+        orderTime: '08:20',
         customerName: 'Trần Quốc Bảo (SV K68 Cơ Khí)',
         customerPhone: '0977889900',
-        shiftId: 'LUNCH_1130',
+        shiftId: 'DINNER_1800',
         hubId: 'HUB_BK_GP',
         paymentMethod: 'Tiền mặt khi nhận',
-        fulfillmentStatus: 'NEW',
         items: [
           { dishId: 'DISH_04', quantity: 3, price: 45000 }
         ]
       },
       {
-        id: 'BX-1037',
+        id: 'BX-1045',
         serviceDate: todayISO,
-        orderTime: '08:14',
+        orderTime: '08:30',
         customerName: 'Đỗ Tuấn Kiệt (KTX Xây Dựng)',
         customerPhone: '0966112233',
         shiftId: 'DINNER_1800',
         hubId: 'HUB_XD_KTX',
-        paymentMethod: 'Tiền mặt khi nhận',
-        fulfillmentStatus: 'NEW',
+        paymentMethod: 'Chuyển khoản QR',
         items: [
           { dishId: 'DISH_01', quantity: 2, price: 42000 },
-          { dishId: 'DISH_04', quantity: 2, price: 45000 }
+          { dishId: 'DISH_02', quantity: 1, price: 48000 }
         ]
       },
 
-      // === DỮ LIỆU ĐƠN CŨ TRONG KHO LỊCH SỬ (HÔM QUA & HÔM KIA) ===
+      // === ĐƠN CŨ TỰ ĐỘNG NẰM TRONG KHO LỊCH SỬ ===
       {
         id: 'BX-0988',
         serviceDate: yesterdayISO,
@@ -377,7 +341,6 @@ function buildInitialState() {
         shiftId: 'LUNCH_1130',
         hubId: 'HUB_BK_TDN',
         paymentMethod: 'Chuyển khoản QR',
-        fulfillmentStatus: 'DELIVERED',
         items: [
           { dishId: 'DISH_01', quantity: 5, price: 42000 },
           { dishId: 'DISH_02', quantity: 3, price: 48000 }
@@ -392,24 +355,8 @@ function buildInitialState() {
         shiftId: 'LUNCH_1130',
         hubId: 'HUB_KTQD_A1',
         paymentMethod: 'Chuyển khoản QR',
-        fulfillmentStatus: 'DELIVERED',
         items: [
           { dishId: 'DISH_03', quantity: 4, price: 55000 }
-        ]
-      },
-      {
-        id: 'BX-0992',
-        serviceDate: yesterdayISO,
-        orderTime: '14:20',
-        customerName: 'Bùi Phương Thảo (KTX Xây Dựng)',
-        customerPhone: '0972445511',
-        shiftId: 'DINNER_1800',
-        hubId: 'HUB_XD_KTX',
-        paymentMethod: 'Tiền mặt khi nhận',
-        fulfillmentStatus: 'DELIVERED',
-        items: [
-          { dishId: 'DISH_04', quantity: 3, price: 45000 },
-          { dishId: 'DISH_05', quantity: 2, price: 40000 }
         ]
       },
       {
@@ -421,37 +368,22 @@ function buildInitialState() {
         shiftId: 'LUNCH_1130',
         hubId: 'HUB_QG_XT',
         paymentMethod: 'Chuyển khoản QR',
-        fulfillmentStatus: 'DELIVERED',
         items: [
           { dishId: 'DISH_01', quantity: 10, price: 42000 },
           { dishId: 'DISH_04', quantity: 5, price: 45000 }
-        ]
-      },
-      {
-        id: 'BX-0945',
-        serviceDate: twoDaysAgoISO,
-        orderTime: '08:25',
-        customerName: 'Đặng Quốc Khánh (SV K66 Bách Khoa)',
-        customerPhone: '0936778899',
-        shiftId: 'LUNCH_1130',
-        hubId: 'HUB_BK_GP',
-        paymentMethod: 'Chuyển khoản QR',
-        fulfillmentStatus: 'DELIVERED',
-        items: [
-          { dishId: 'DISH_02', quantity: 4, price: 48000 }
         ]
       }
     ]
   };
 }
 
-let hubSearchQueries = {}; // Lưu từ khóa tìm nhanh SĐT/Tên khách tại từng điểm giao
 let state = loadState();
-let cart = [
-  { dishId: 'DISH_01', quantity: 1 }
-];
+let cart = [{ dishId: 'DISH_01', quantity: 1 }];
+let lastTrackedDateISO = getNowVN().isoDate;
+let lastShiftPhaseSignature = '';
 
-function normalizeOrders(ordersList, fallbackDate) {
+function normalizeOrders(ordersList) {
+  const fallbackDate = getNowVN().isoDate;
   return (ordersList || []).map(o => {
     let orderTime = o.orderTime;
     if (!orderTime && o.createdAt) {
@@ -460,47 +392,51 @@ function normalizeOrders(ordersList, fallbackDate) {
     }
     return {
       ...o,
+      // Ngày phục vụ (serviceDate) được đóng dấu bất biến, không bao giờ tự thay đổi theo ngày mới
       serviceDate: o.serviceDate || fallbackDate,
-      orderTime: orderTime || '08:00',
-      fulfillmentStatus: o.fulfillmentStatus || 'NEW'
+      orderTime: orderTime || '08:00'
+    };
+  });
+}
+
+function normalizeShifts(shiftsList) {
+  return (shiftsList || DEFAULT_SHIFTS).map(s => {
+    const endMins = (s.endHour != null)
+      ? (s.endHour * 60 + (s.endMinute || 0))
+      : (s.deliveryHour * 60 + s.deliveryMinute + 30);
+    return {
+      ...s,
+      endHour: Math.floor((endMins % 1440) / 60),
+      endMinute: endMins % 60,
+      active: s.active !== false
     };
   });
 }
 
 function loadState() {
   const defaults = buildInitialState();
-  const realToday = getRealTodayISO();
   try {
-    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('bep_xanh_app_state_v2');
+    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('bep_xanh_app_state_v3');
     if (raw) {
       const parsed = JSON.parse(raw);
-      const merged = {
+      return {
         ...defaults,
         ...parsed,
-        shifts: Array.isArray(parsed.shifts) && parsed.shifts.length > 0
-          ? parsed.shifts
-          : defaults.shifts,
+        adminActiveTab: ['TAB_ORDERS', 'TAB_MENU', 'TAB_CONFIG', 'TAB_ARCHIVE'].includes(parsed.adminActiveTab)
+          ? parsed.adminActiveTab
+          : 'TAB_ORDERS',
+        shifts: normalizeShifts(Array.isArray(parsed.shifts) && parsed.shifts.length > 0 ? parsed.shifts : defaults.shifts),
         hubs: Array.isArray(parsed.hubs) && parsed.hubs.length > 0
           ? parsed.hubs.map(h => ({ travelMinutes: 12, ...h }))
           : defaults.hubs,
         orders: Array.isArray(parsed.orders)
-          ? normalizeOrders(parsed.orders, parsed.simulatedDate || realToday)
+          ? normalizeOrders(parsed.orders)
           : defaults.orders,
         cloudApiUrl: parsed.cloudApiUrl || DEFAULT_CLOUD_API_URL
       };
-
-      // TỰ ĐỘNG SANG NGÀY MỚI KHI ĐỒNG HỒ LỊCH THỰC TẾ QUA 00:00
-      if (merged.lastSystemRealDate && realToday > merged.lastSystemRealDate) {
-        merged.simulatedDate = realToday;
-        merged.lastSystemRealDate = realToday;
-      } else if (!merged.simulatedDate) {
-        merged.simulatedDate = realToday;
-        merged.lastSystemRealDate = realToday;
-      }
-      return merged;
     }
   } catch (e) {
-    console.warn('Không thể đọc localStorage, khởi tạo mặc định:', e);
+    console.warn('Không thể đọc localStorage, dùng dữ liệu mặc định:', e);
   }
   return defaults;
 }
@@ -547,10 +483,8 @@ async function syncFromCloudNow(silent = false) {
     const json = await res.json();
     if (json && json.status === 'OK' && json.data) {
       if (Array.isArray(json.data.dishes) && json.data.dishes.length > 0) state.dishes = json.data.dishes;
-      if (Array.isArray(json.data.orders)) {
-        state.orders = normalizeOrders(json.data.orders, state.simulatedDate);
-      }
-      if (Array.isArray(json.data.shifts) && json.data.shifts.length > 0) state.shifts = json.data.shifts;
+      if (Array.isArray(json.data.orders)) state.orders = normalizeOrders(json.data.orders);
+      if (Array.isArray(json.data.shifts) && json.data.shifts.length > 0) state.shifts = normalizeShifts(json.data.shifts);
       if (Array.isArray(json.data.hubs) && json.data.hubs.length > 0) {
         state.hubs = json.data.hubs.map(h => ({ travelMinutes: 12, ...h }));
       }
@@ -561,10 +495,10 @@ async function syncFromCloudNow(silent = false) {
       if (!silent) showToast('Đã đồng bộ dữ liệu mới nhất từ Google Sheets Cloud!');
     } else if (json && json.status === 'EMPTY') {
       await pushStateToCloud();
-      if (!silent) showToast('Đã khởi tạo dữ liệu mẫu lên Google Sheets thành công!');
+      if (!silent) showToast('Đã khởi tạo dữ liệu lên Google Sheets thành công!');
     }
   } catch (err) {
-    if (!silent) showToast('Không thể kết nối Cloud URL. Hãy kiểm tra quyền truy cập "Anyone" trên Apps Script.');
+    if (!silent) showToast('Không thể kết nối Cloud URL. Kiểm tra lại quyền "Anyone" trên Apps Script.');
   }
 }
 
@@ -599,23 +533,10 @@ function updateCloudBadgeUI() {
 }
 
 /* ==========================================================================
-   TIỆN ÍCH THỜI GIAN, TRA CỨU DỮ LIỆU & TÍNH NGƯỢC GIỜ XUẤT HÀNG
+   TRA CỨU DỮ LIỆU & PHÂN TÁCH NGÀY THEO ĐỒNG HỒ CHUẨN GMT+7
    ========================================================================== */
 function formatVND(amount) {
   return Number(amount || 0).toLocaleString('vi-VN') + 'đ';
-}
-
-function timeToMinutes(timeStr) {
-  if (!timeStr || !timeStr.includes(':')) return 495;
-  const [h, m] = timeStr.split(':').map(Number);
-  return h * 60 + m;
-}
-
-function minutesToTimeStr(totalMinutes) {
-  const normalized = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
-  const h = Math.floor(normalized / 60);
-  const m = normalized % 60;
-  return `${pad2(h)}:${pad2(m)}`;
 }
 
 function getActiveShifts() {
@@ -631,60 +552,33 @@ function getActiveHubs() {
 function getShiftById(shiftId) {
   return (state.shifts || []).find(s => s.id === shiftId)
     || DEFAULT_SHIFTS.find(s => s.id === shiftId)
-    || state.shifts[0]
-    || { id: shiftId, name: shiftId, shortName: shiftId, deliveryHour: 11, deliveryMinute: 30, cutoffHour: 9, cutoffMinute: 0 };
+    || state.shifts[0];
 }
 
 function getHubById(hubId) {
   return (state.hubs || []).find(h => h.id === hubId)
     || DEFAULT_HUBS.find(h => h.id === hubId)
-    || state.hubs[0]
-    || { id: hubId, name: hubId, university: 'Điểm nhận', spotNote: '', shipperName: '', travelMinutes: 12 };
+    || state.hubs[0];
 }
 
 function getDishById(dishId) {
   return state.dishes.find(d => d.id === dishId);
 }
 
-// Tách bạch Đơn Trong Ngày Đang Vận Hành vs Kho Dữ Liệu Lịch Sử
-function getWorkingDayOrders() {
-  return state.orders.filter(o => o.serviceDate === state.simulatedDate);
+// Tách bạch hoàn toàn theo đồng hồ chuẩn GMT+7 (không bao giờ để đơn cũ trôi sang ngày mới)
+function getTodayOrders() {
+  const todayISO = getNowVN().isoDate;
+  return state.orders.filter(o => o.serviceDate === todayISO);
+}
+
+function getUpcomingOrders() {
+  const todayISO = getNowVN().isoDate;
+  return state.orders.filter(o => o.serviceDate > todayISO);
 }
 
 function getArchivedOrders() {
-  return state.orders.filter(o => o.serviceDate < state.simulatedDate);
-}
-
-// Quy đổi ngược từ Giờ hẹn khách nhận -> Giờ xe rời bếp -> Giờ bắt đầu đóng thùng
-function calcHubDispatchTimeline(shift, hub, portionCount = 0) {
-  const deliveryMins = shift.deliveryHour * 60 + shift.deliveryMinute;
-  const travelMins = Math.max(1, Number(hub.travelMinutes) || 12);
-  const dispatchMins = deliveryMins - travelMins - LOADING_BUFFER_MINS;
-  const packDuration = Math.max(8, Math.ceil(Math.max(1, portionCount) * 0.6));
-  const packStartMins = dispatchMins - packDuration;
-
-  return {
-    deliveryMins,
-    travelMins,
-    dispatchMins,
-    packStartMins,
-    deliveryStr: minutesToTimeStr(deliveryMins),
-    dispatchStr: minutesToTimeStr(dispatchMins),
-    packStartStr: minutesToTimeStr(packStartMins)
-  };
-}
-
-function getFulfillmentBadgeHtml(status) {
-  switch (status) {
-    case 'PACKED':
-      return `<span class="badge badge-warning">📦 Đã đóng thùng</span>`;
-    case 'SHIPPING':
-      return `<span class="badge badge-info">🛵 Đang trên xe giao</span>`;
-    case 'DELIVERED':
-      return `<span class="badge badge-green">✅ Khách đã nhận</span>`;
-    default:
-      return `<span class="badge badge-orange">⏳ Chờ đóng gói</span>`;
-  }
+  const todayISO = getNowVN().isoDate;
+  return state.orders.filter(o => o.serviceDate < todayISO);
 }
 
 function ensureValidSelections() {
@@ -692,55 +586,118 @@ function ensureValidSelections() {
   if (!activeShifts.some(s => s.id === state.selectedShiftId) && activeShifts.length > 0) {
     state.selectedShiftId = activeShifts[0].id;
   }
-  if (!state.shifts.some(s => s.id === state.adminFilterShiftId) && state.shifts.length > 0) {
-    state.adminFilterShiftId = state.shifts[0].id;
-  }
-
   const activeHubs = getActiveHubs();
   if (!activeHubs.some(h => h.id === state.selectedHubId) && activeHubs.length > 0) {
     state.selectedHubId = activeHubs[0].id;
   }
 }
 
-function getCustomerTargetDateISO() {
-  return state.customerDateMode === 'TOMORROW'
-    ? addDaysISO(state.simulatedDate, 1)
-    : state.simulatedDate;
-}
+// Trạng thái thực tế của 1 Ca trong ngày hôm nay theo đồng hồ chuẩn GMT+7
+function getShiftLivePhase(shift, nowVN = getNowVN()) {
+  const cutoffSec = shift.cutoffHour * 3600 + shift.cutoffMinute * 60;
+  const deliverySec = shift.deliveryHour * 3600 + shift.deliveryMinute * 60;
+  const endSec = (shift.endHour != null ? shift.endHour : shift.deliveryHour) * 3600
+    + (shift.endMinute != null ? shift.endMinute : (shift.deliveryMinute + 30)) * 60;
 
-function checkShiftPreorderStatus(shiftId, dateMode = state.customerDateMode) {
-  const shift = getShiftById(shiftId);
+  // Bắt đầu làm sau chốt sổ 15 phút; xuất hàng sớm hơn giờ giao 15 phút (hoặc theo điểm xa nhất)
+  const cookStartStr = minutesToTimeStr(shift.cutoffHour * 60 + shift.cutoffMinute + 15);
   const cutoffStr = `${pad2(shift.cutoffHour)}:${pad2(shift.cutoffMinute)}`;
   const deliveryStr = `${pad2(shift.deliveryHour)}:${pad2(shift.deliveryMinute)}`;
+  const endStr = `${pad2(Math.floor((endSec / 60) % 1440 / 60))}:${pad2(Math.floor((endSec / 60) % 60))}`;
+
+  if (nowVN.totalSeconds < cutoffSec) {
+    const remainingSec = cutoffSec - nowVN.totalSeconds;
+    return {
+      phase: 'OPEN',
+      isOpen: true,
+      remainingSec,
+      label: 'Đang nhận đơn',
+      badgeClass: 'badge-green',
+      cardClass: '',
+      cutoffStr,
+      cookStartStr,
+      deliveryStr,
+      endStr
+    };
+  }
+  if (nowVN.totalSeconds < deliverySec) {
+    return {
+      phase: 'PRODUCING',
+      isOpen: false,
+      remainingSec: 0,
+      label: 'Đã chốt sổ • Đang sản xuất',
+      badgeClass: 'badge-orange',
+      cardClass: 'shift-producing',
+      cutoffStr,
+      cookStartStr,
+      deliveryStr,
+      endStr
+    };
+  }
+  if (nowVN.totalSeconds < endSec) {
+    return {
+      phase: 'DELIVERING',
+      isOpen: false,
+      remainingSec: 0,
+      label: 'Đang giao tới điểm hẹn',
+      badgeClass: 'badge-info',
+      cardClass: 'shift-producing',
+      cutoffStr,
+      cookStartStr,
+      deliveryStr,
+      endStr
+    };
+  }
+  return {
+    phase: 'DONE',
+    isOpen: false,
+    remainingSec: 0,
+    label: 'Đã hoàn tất ca',
+    badgeClass: 'badge-green',
+    cardClass: 'shift-done',
+    cutoffStr,
+    cookStartStr,
+    deliveryStr,
+    endStr
+  };
+}
+
+function checkCustomerShiftStatus(shiftId, dateMode = state.customerDateMode) {
+  const nowVN = getNowVN();
+  const shift = getShiftById(shiftId);
+  const live = getShiftLivePhase(shift, nowVN);
 
   if (dateMode === 'TOMORROW') {
-    const tomorrowVN = formatShortDateVN(addDaysISO(state.simulatedDate, 1));
+    const tomorrowISO = addDaysISO(nowVN.isoDate, 1);
+    const secsUntilMidnight = 86400 - nowVN.totalSeconds;
+    const cutoffSecTomorrow = shift.cutoffHour * 3600 + shift.cutoffMinute * 60;
+    const remainingSec = secsUntilMidnight + cutoffSecTomorrow;
     return {
       isOpen: true,
-      badgeText: `🟢 Mở đặt sớm (${tomorrowVN})`,
-      detailText: `Đặt trước cho ngày mai (${tomorrowVN}) • Giao tới điểm nhận lúc ${deliveryStr}`
+      countdownText: `Còn ${formatSecondsHMS(remainingSec)}`,
+      badgeClass: 'badge-green',
+      badgeText: `🟢 Mở đặt (${formatShortDateVN(tomorrowISO)})`,
+      detailText: `Đặt trước cho ngày mai (${formatDateVN(tomorrowISO)}) • Giao lúc ${live.deliveryStr}`
     };
   }
 
-  const currentMins = timeToMinutes(state.simulatedTime);
-  const cutoffMins = shift.cutoffHour * 60 + shift.cutoffMinute;
-  const remainingMins = cutoffMins - currentMins;
-
-  if (remainingMins > 0) {
-    const hrs = Math.floor(remainingMins / 60);
-    const mins = remainingMins % 60;
+  if (live.isOpen) {
     return {
       isOpen: true,
-      badgeText: `🟢 Còn ${hrs > 0 ? hrs + 'h' : ''}${mins}p`,
-      detailText: `Chốt sổ ${cutoffStr} hôm nay • Giao tới điểm nhận lúc ${deliveryStr}`
-    };
-  } else {
-    return {
-      isOpen: false,
-      badgeText: `🔒 Đã khóa lúc ${cutoffStr}`,
-      detailText: `Ca hôm nay đã chốt sổ (${cutoffStr}). Bạn có thể chọn Ca khác hoặc đổi sang "Ngày mai"!`
+      countdownText: `Còn ${formatSecondsHMS(live.remainingSec)}`,
+      badgeClass: 'badge-green',
+      badgeText: '🟢 Đang nhận đơn',
+      detailText: `Tự động chốt đơn lúc ${live.cutoffStr} hôm nay • Giao lúc ${live.deliveryStr}`
     };
   }
+
+  return {
+    isOpen: false,
+    countdownText: `Đã chốt ${live.cutoffStr}`,
+    badgeClass: 'badge-danger',
+    badgeText: '🔒 Đã khóa ca',
+    detailText: `Ca hôm nay đã chốt sổ lúc ${live.cutoffStr}. Vui lòng chọn Ca khác hoặc "Ngày mai"!`
+  };
 }
 
 function showToast(message) {
@@ -750,76 +707,56 @@ function showToast(message) {
   el.className = 'toast-msg';
   el.innerHTML = `<span>✅</span> <span>${message}</span>`;
   container.appendChild(el);
-  setTimeout(() => {
-    el.remove();
-  }, 3400);
+  setTimeout(() => { el.remove(); }, 3400);
 }
 
 /* ==========================================================================
-   CHUYỂN NGÀY MỚI / CHỐT SỔ CUỐI NGÀY (DAILY RESET & ARCHIVE ROLLOVER)
+   VÒNG LẶP ĐỒNG HỒ THỜI GIAN THỰC (CHẠY MỖI 1 GIÂY — TỰ CHỐT CA & QUA NGÀY)
    ========================================================================== */
-function syncNavbarDateTimeInputs() {
-  const dateInput = document.getElementById('sim-date-select');
-  const clockInput = document.getElementById('sim-clock-select');
+function tickRealTimeClock() {
+  const nowVN = getNowVN();
+
+  // 1. Cập nhật đồng hồ thời gian thực trên thanh Navbar & Banner Quản lý
+  const dateEl = document.getElementById('live-clock-date');
+  const timeEl = document.getElementById('live-clock-time');
   const adminDatePill = document.getElementById('admin-working-date-pill');
 
-  if (dateInput) dateInput.value = state.simulatedDate;
-  if (clockInput) clockInput.value = state.simulatedTime;
+  if (dateEl) dateEl.textContent = formatDateVN(nowVN.isoDate);
+  if (timeEl) timeEl.textContent = nowVN.timeStr;
   if (adminDatePill) {
-    adminDatePill.textContent = `📅 Ngày vận hành: ${formatDateVN(state.simulatedDate)}`;
+    adminDatePill.textContent = `📅 ${nowVN.weekdayLabel}, ${formatDateVN(nowVN.isoDate)} • ${nowVN.timeStr} (GMT+7)`;
   }
-}
 
-function handleSimulatedDateChange(newDateISO) {
-  if (!newDateISO) return;
-  state.simulatedDate = newDateISO;
-  saveState(true);
-  syncNavbarDateTimeInputs();
-  renderCustomerView();
-  renderAdminDashboard();
-  showToast(`Đã chuyển ngày làm việc sang ${formatDateVN(newDateISO)}. Dữ liệu ngày cũ nằm trong Kho Lịch Sử!`);
-}
+  // 2. Cập nhật đồng hồ đếm ngược từng giây trong khung Đặt hàng của Khách
+  const st = checkCustomerShiftStatus(state.selectedShiftId, state.customerDateMode);
+  const countdownEl = document.getElementById('customer-countdown-clock');
+  const badgeEl = document.getElementById('cutoff-status-badge');
+  if (countdownEl) countdownEl.textContent = st.countdownText;
+  if (badgeEl) {
+    badgeEl.className = `badge ${st.badgeClass}`;
+    badgeEl.textContent = st.badgeText;
+  }
 
-function handleSimulatedTimeChange(newTime) {
-  if (!newTime) return;
-  state.simulatedTime = newTime;
-  saveState(true);
-  renderCustomerView();
-  renderAdminDashboard();
-  showToast(`Đã đổi giờ hệ thống sang ${newTime}`);
-}
+  // 3. Tự động phát hiện đúng khoảnh khắc qua 00:00:00 sang ngày mới
+  if (nowVN.isoDate !== lastTrackedDateISO) {
+    lastTrackedDateISO = nowVN.isoDate;
+    state.customerDateMode = 'TODAY';
+    renderCustomerView();
+    renderAdminDashboard();
+    showToast(`🌙 Đã sang ngày mới ${formatDateVN(nowVN.isoDate)}! Đơn ngày cũ tự động chuyển vào Kho Lịch Sử.`);
+    return;
+  }
 
-function advanceToNextDay() {
-  const prevDate = state.simulatedDate;
-  const nextDate = addDaysISO(prevDate, 1);
-  state.simulatedDate = nextDate;
-  state.simulatedTime = '07:30';
-  state.customerDateMode = 'TODAY';
-  saveState();
-  syncNavbarDateTimeInputs();
-  renderCustomerView();
-  renderAdminDashboard();
-  showToast(`Đã sang ngày mới ${formatDateVN(nextDate)}! Đơn ngày ${formatShortDateVN(prevDate)} đã lưu vào Kho Lịch Sử, bảng hôm nay reset về 0.`);
-}
-
-function closeDayAndRollover() {
-  const todayOrders = getWorkingDayOrders();
-  // Đánh dấu hoàn tất cho các đơn của ngày đang chốt trước khi sang ngày mới
-  todayOrders.forEach(o => {
-    o.fulfillmentStatus = 'DELIVERED';
-  });
-  const closedCount = todayOrders.length;
-  const prevDateVN = formatDateVN(state.simulatedDate);
-  const nextDate = addDaysISO(state.simulatedDate, 1);
-
-  state.simulatedDate = nextDate;
-  state.simulatedTime = '07:30';
-  state.customerDateMode = 'TODAY';
-  saveState();
-  syncNavbarDateTimeInputs();
-  renderCustomerView();
-  renderAdminDashboard();
-  showToast(`Đã chốt sổ ${closedCount} đơn ngày ${prevDateVN} đưa vào Kho Lịch Sử & mở ngày mới ${formatDateVN(nextDate)}!`);
+  // 4. Tự động phát hiện đúng giây chuyển trạng thái ca (VD: 08:59:59 -> 09:00:00 chốt sổ ca)
+  const currentPhaseSig = state.shifts.map(s => `${s.id}:${getShiftLivePhase(s, nowVN).phase}`).join('|');
+  if (lastShiftPhaseSignature && currentPhaseSig !== lastShiftPhaseSignature) {
+    lastShiftPhaseSignature = currentPhaseSig;
+    renderCustomerView();
+    renderAdminDashboard();
+    showToast('⏱️ Đồng hồ vừa cập nhật trạng thái chốt ca / sản xuất tự động!');
+  } else {
+    lastShiftPhaseSignature = currentPhaseSig;
+  }
 }
 
 /* ==========================================================================
@@ -848,20 +785,17 @@ function switchAppMode(mode) {
 }
 
 /* ==========================================================================
-   RENDER CUSTOMER VIEW (GIAO DIỆN ĐẶT MÓN GỌN ĐẸP)
+   PHÂN HỆ 1: GIAO DIỆN ĐẶT MÓN KHÁCH HÀNG
    ========================================================================== */
 function renderCustomerView() {
   ensureValidSelections();
-  syncNavbarDateTimeInputs();
 
-  // Nếu đang ở chế độ Hôm nay mà TẤT CẢ các ca hôm nay đều đã khóa, gợi ý/tự mở sang Ngày mai nếu chưa có lựa chọn mở
   const activeShifts = getActiveShifts();
   if (state.customerDateMode === 'TODAY') {
-    const openToday = activeShifts.find(s => checkShiftPreorderStatus(s.id, 'TODAY').isOpen);
+    const openToday = activeShifts.find(s => checkCustomerShiftStatus(s.id, 'TODAY').isOpen);
     if (!openToday) {
-      // Tất cả các ca hôm nay đã khóa -> Tự chuyển sang đặt trước Ngày mai để không mất đơn của khách
       state.customerDateMode = 'TOMORROW';
-    } else if (!checkShiftPreorderStatus(state.selectedShiftId, 'TODAY').isOpen) {
+    } else if (!checkCustomerShiftStatus(state.selectedShiftId, 'TODAY').isOpen) {
       state.selectedShiftId = openToday.id;
     }
   }
@@ -870,34 +804,48 @@ function renderCustomerView() {
   renderMenuGrid();
   renderOrderPickupControls();
   renderCartSidebar();
+  tickRealTimeClock();
 }
 
 function handleCustomerDateModeChange(mode) {
   state.customerDateMode = mode;
-  saveState(true);
   renderOrderPickupControls();
   renderMenuGrid();
   renderCartSidebar();
+  tickRealTimeClock();
+}
+
+function handleCustomerShiftChange(newShiftId) {
+  state.selectedShiftId = newShiftId;
+  renderOrderPickupControls();
+  renderMenuGrid();
+  renderCartSidebar();
+  tickRealTimeClock();
+}
+
+function handleCustomerHubChange(newHubId) {
+  state.selectedHubId = newHubId;
+  renderOrderPickupControls();
 }
 
 function renderOrderPickupControls() {
+  const nowVN = getNowVN();
   const dateModeSelect = document.getElementById('customer-date-mode-select');
   const shiftSelect = document.getElementById('customer-shift-select');
   const hubSelect = document.getElementById('customer-hub-select');
-  const badgeEl = document.getElementById('cutoff-status-badge');
   const detailEl = document.getElementById('cutoff-detail-note');
   const hubNoteEl = document.getElementById('selected-hub-spot-note');
 
-  const todayShort = formatShortDateVN(state.simulatedDate);
-  const tomorrowShort = formatShortDateVN(addDaysISO(state.simulatedDate, 1));
+  const todayShort = formatShortDateVN(nowVN.isoDate);
+  const tomorrowShort = formatShortDateVN(addDaysISO(nowVN.isoDate, 1));
   const activeShifts = getActiveShifts();
   const activeHubs = getActiveHubs();
-  const anyOpenToday = activeShifts.some(s => checkShiftPreorderStatus(s.id, 'TODAY').isOpen);
+  const anyOpenToday = activeShifts.some(s => checkCustomerShiftStatus(s.id, 'TODAY').isOpen);
 
   if (dateModeSelect) {
     dateModeSelect.innerHTML = `
       <option value="TODAY" ${state.customerDateMode === 'TODAY' ? 'selected' : ''}>
-        Hôm nay (${todayShort}) ${!anyOpenToday ? '— Đã hết giờ nhận' : ''}
+        Hôm nay (${todayShort}) ${!anyOpenToday ? '— Đã hết giờ đặt' : ''}
       </option>
       <option value="TOMORROW" ${state.customerDateMode === 'TOMORROW' ? 'selected' : ''}>
         Ngày mai (${tomorrowShort}) — Đặt sớm giữ suất
@@ -917,19 +865,11 @@ function renderOrderPickupControls() {
     ).join('');
   }
 
-  const status = checkShiftPreorderStatus(state.selectedShiftId, state.customerDateMode);
-  if (badgeEl) {
-    badgeEl.className = status.isOpen ? 'badge badge-green' : 'badge badge-danger';
-    badgeEl.textContent = status.badgeText;
-  }
-  if (detailEl) {
-    detailEl.textContent = status.detailText;
-  }
+  const st = checkCustomerShiftStatus(state.selectedShiftId, state.customerDateMode);
+  if (detailEl) detailEl.textContent = st.detailText;
 
   const hub = getHubById(state.selectedHubId);
-  if (hubNoteEl) {
-    hubNoteEl.textContent = hub.spotNote ? `📍 Nhận tại: ${hub.spotNote}` : '';
-  }
+  if (hubNoteEl) hubNoteEl.textContent = hub.spotNote ? `📍 Nhận tại: ${hub.spotNote}` : '';
 }
 
 function renderCategoryTabs() {
@@ -956,7 +896,7 @@ function renderMenuGrid() {
     state.selectedCategory === 'ALL' || d.category === state.selectedCategory
   );
 
-  const shiftStatus = checkShiftPreorderStatus(state.selectedShiftId, state.customerDateMode);
+  const shiftStatus = checkCustomerShiftStatus(state.selectedShiftId, state.customerDateMode);
 
   grid.innerHTML = filtered.map(dish => {
     const canOrder = dish.available && shiftStatus.isOpen;
@@ -966,9 +906,7 @@ function renderMenuGrid() {
           <img src="${dish.image}" alt="${dish.name}" class="dish-img" onerror="this.src='https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=80'" />
           <div class="dish-badges-top">
             <span class="dish-pill-glass">${dish.category}</span>
-            <span class="dish-cal-pill">
-              ${dish.available ? (dish.calories || '580 kcal') : 'Tạm hết'}
-            </span>
+            <span class="dish-cal-pill">${dish.available ? (dish.calories || '580 kcal') : 'Tạm hết'}</span>
           </div>
         </div>
         <div class="dish-body">
@@ -994,18 +932,15 @@ function addToCart(dishId) {
   const dish = getDishById(dishId);
   if (!dish || !dish.available) return;
 
-  const shiftStatus = checkShiftPreorderStatus(state.selectedShiftId, state.customerDateMode);
+  const shiftStatus = checkCustomerShiftStatus(state.selectedShiftId, state.customerDateMode);
   if (!shiftStatus.isOpen) {
-    showToast('Ca nhận này đã khóa sổ! Hãy chọn Ngày mai hoặc ca khác trong Đơn của bạn.');
+    showToast('Ca nhận này đã khóa sổ! Hãy chọn Ngày mai hoặc ca khác.');
     return;
   }
 
   const existing = cart.find(item => item.dishId === dishId);
-  if (existing) {
-    existing.quantity += 1;
-  } else {
-    cart.push({ dishId, quantity: 1 });
-  }
+  if (existing) existing.quantity += 1;
+  else cart.push({ dishId, quantity: 1 });
   renderCartSidebar();
   showToast(`Đã thêm "${dish.name}"`);
 }
@@ -1014,9 +949,7 @@ function updateCartQty(dishId, delta) {
   const idx = cart.findIndex(i => i.dishId === dishId);
   if (idx === -1) return;
   cart[idx].quantity += delta;
-  if (cart[idx].quantity <= 0) {
-    cart.splice(idx, 1);
-  }
+  if (cart[idx].quantity <= 0) cart.splice(idx, 1);
   renderCartSidebar();
 }
 
@@ -1028,11 +961,10 @@ function renderCartSidebar() {
   const submitBtn = document.getElementById('btn-submit-preorder');
 
   cart = cart.filter(item => Boolean(getDishById(item.dishId)));
-
   const totalQty = cart.reduce((acc, item) => acc + item.quantity, 0);
   if (countBadge) countBadge.textContent = totalQty;
 
-  const shiftStatus = checkShiftPreorderStatus(state.selectedShiftId, state.customerDateMode);
+  const shiftStatus = checkCustomerShiftStatus(state.selectedShiftId, state.customerDateMode);
 
   if (cart.length === 0) {
     if (listEl) {
@@ -1081,9 +1013,9 @@ function renderCartSidebar() {
 
 function submitCustomerPreorder(event) {
   event.preventDefault();
-  const shiftStatus = checkShiftPreorderStatus(state.selectedShiftId, state.customerDateMode);
+  const shiftStatus = checkCustomerShiftStatus(state.selectedShiftId, state.customerDateMode);
   if (!shiftStatus.isOpen) {
-    showToast('Ca nhận này đã khóa sổ! Hãy chọn Ngày mai hoặc ca khác.');
+    showToast('Ca nhận này đã khóa sổ! Vui lòng chọn Ngày mai hoặc ca khác.');
     return;
   }
   if (cart.length === 0) {
@@ -1091,25 +1023,24 @@ function submitCustomerPreorder(event) {
     return;
   }
 
-  const nameInput = document.getElementById('cust-name-input');
-  const phoneInput = document.getElementById('cust-phone-input');
-  const paymentInput = document.getElementById('cust-payment-input');
+  const nowVN = getNowVN();
+  const serviceDate = state.customerDateMode === 'TOMORROW'
+    ? addDaysISO(nowVN.isoDate, 1)
+    : nowVN.isoDate;
 
-  const customerName = nameInput.value.trim() || 'Khách đặt trước';
-  const customerPhone = phoneInput.value.trim() || '0988776655';
-  const paymentMethod = paymentInput.value;
-  const serviceDate = getCustomerTargetDateISO();
+  const customerName = document.getElementById('cust-name-input').value.trim() || 'Khách đặt trước';
+  const customerPhone = document.getElementById('cust-phone-input').value.trim() || '0988776655';
+  const paymentMethod = document.getElementById('cust-payment-input').value;
 
   const newOrder = {
-    id: 'BX-' + Math.floor(1040 + Math.random() * 8900),
-    serviceDate,
-    orderTime: state.simulatedTime,
+    id: 'BX-' + Math.floor(1050 + Math.random() * 8900),
+    serviceDate, // Đóng dấu bất biến ngày phục vụ
+    orderTime: nowVN.shortTimeStr,
     customerName,
     customerPhone,
     shiftId: state.selectedShiftId,
     hubId: state.selectedHubId,
     paymentMethod,
-    fulfillmentStatus: 'NEW',
     items: cart.map(item => {
       const dish = getDishById(item.dishId);
       return {
@@ -1121,7 +1052,6 @@ function submitCustomerPreorder(event) {
   };
 
   state.orders.unshift(newOrder);
-  state.adminFilterShiftId = state.selectedShiftId;
   saveState();
 
   const shift = getShiftById(newOrder.shiftId);
@@ -1139,11 +1069,11 @@ function submitCustomerPreorder(event) {
 
   cart = [];
   renderCustomerView();
-  showToast(`Đặt món thành công! Mã đơn: ${newOrder.id} (Ngày nhận: ${formatShortDateVN(serviceDate)})`);
+  showToast(`Đặt món thành công! Mã đơn #${newOrder.id} cho ngày ${formatShortDateVN(serviceDate)}`);
 }
 
 /* ==========================================================================
-   ADMIN VIEW: ĐIỀU HƯỚNG 7 TABS & BẢNG CHỈ SỐ KPI TRONG NGÀY
+   PHÂN HỆ 2: QUẢN LÝ BẾP TINH GỌN (4 TAB TRỌNG TÂM)
    ========================================================================== */
 function switchAdminTab(tabId) {
   state.adminActiveTab = tabId;
@@ -1153,194 +1083,229 @@ function switchAdminTab(tabId) {
 
 function renderAdminDashboard() {
   ensureValidSelections();
-  syncNavbarDateTimeInputs();
 
-  const tabIds = ['TAB_ORDERS', 'TAB_HUB', 'TAB_JIT', 'TAB_MENU', 'TAB_BOM', 'TAB_CONFIG', 'TAB_ARCHIVE'];
+  const tabIds = ['TAB_ORDERS', 'TAB_MENU', 'TAB_CONFIG', 'TAB_ARCHIVE'];
   tabIds.forEach(id => {
     const btn = document.getElementById('btn-' + id);
     const pane = document.getElementById('pane-' + id);
     if (btn && pane) {
-      if (state.adminActiveTab === id) {
-        btn.classList.add('active');
-        pane.classList.remove('hidden');
-      } else {
-        btn.classList.remove('active');
-        pane.classList.add('hidden');
-      }
+      btn.classList.toggle('active', state.adminActiveTab === id);
+      pane.classList.toggle('hidden', state.adminActiveTab !== id);
     }
   });
 
   renderAdminKPIs();
+  renderDailyProductionPlan();
   renderAdminOrdersTab();
-  renderAdminHubTab();
-  renderAdminJitTab();
   renderAdminMenuTab();
-  renderAdminBomTab();
   renderAdminConfigTab();
   renderAdminArchiveTab();
+  tickRealTimeClock();
 }
 
 function renderAdminKPIs() {
-  const todayAllOrders = getWorkingDayOrders();
-  const shiftOrders = todayAllOrders.filter(o => o.shiftId === state.adminFilterShiftId);
+  const nowVN = getNowVN();
+  const todayOrders = getTodayOrders();
+  const upcomingOrders = getUpcomingOrders();
   const archivedOrders = getArchivedOrders();
-  const futureOrders = state.orders.filter(o => o.serviceDate > state.simulatedDate);
 
-  let totalPortions = 0;
-  let totalRevenue = 0;
-  let packedOrMore = 0;
-  let deliveredCount = 0;
-
-  shiftOrders.forEach(o => {
-    if (o.fulfillmentStatus !== 'NEW') packedOrMore += 1;
-    if (o.fulfillmentStatus === 'DELIVERED') deliveredCount += 1;
+  let todayPortions = 0;
+  let todayRevenue = 0;
+  todayOrders.forEach(o => {
     o.items.forEach(i => {
-      totalPortions += i.quantity;
-      totalRevenue += i.quantity * i.price;
+      todayPortions += i.quantity;
+      todayRevenue += i.quantity * i.price;
     });
   });
 
-  const shift = getShiftById(state.adminFilterShiftId);
+  document.getElementById('kpi-today-orders').textContent = `${todayOrders.length} đơn`;
+  document.getElementById('kpi-today-orders-sub').textContent =
+    upcomingOrders.length > 0
+      ? `Ngày ${formatShortDateVN(nowVN.isoDate)} • (+${upcomingOrders.length} đơn đặt sớm ngày tới)`
+      : `Phục vụ riêng ngày ${formatDateVN(nowVN.isoDate)}`;
 
-  document.getElementById('kpi-total-orders').textContent = `${shiftOrders.length} đơn`;
-  document.getElementById('kpi-orders-sub').textContent =
-    `${shift.shortName} • Cả ngày ${formatShortDateVN(state.simulatedDate)}: ${todayAllOrders.length} đơn${futureOrders.length > 0 ? ` (+${futureOrders.length} đơn ngày mai)` : ''}`;
+  document.getElementById('kpi-today-portions').textContent = `${todayPortions} suất`;
+  document.getElementById('kpi-today-portions-sub').textContent = 'Tổng số suất cần nấu trong hôm nay';
 
-  document.getElementById('kpi-total-portions').textContent = `${totalPortions} suất`;
-  document.getElementById('kpi-portions-sub').textContent =
-    `Doanh thu ca: ${formatVND(totalRevenue)}`;
-
-  document.getElementById('kpi-fulfillment-progress').textContent = `${packedOrMore} / ${shiftOrders.length} đã đóng`;
-  document.getElementById('kpi-fulfillment-sub').textContent =
-    `Đã trả tới tay khách: ${deliveredCount}/${shiftOrders.length} đơn`;
+  document.getElementById('kpi-today-revenue').textContent = formatVND(todayRevenue);
+  document.getElementById('kpi-today-revenue-sub').textContent = 'Doanh thu đơn phục vụ hôm nay';
 
   document.getElementById('kpi-archive-count').textContent = `${archivedOrders.length} đơn cũ`;
-  const uniqueArchivedDays = new Set(archivedOrders.map(o => o.serviceDate)).size;
-  document.getElementById('kpi-archive-sub').textContent =
-    `Lưu kho qua ${uniqueArchivedDays} ngày hoạt động trước`;
+  const archivedDaysCount = new Set(archivedOrders.map(o => o.serviceDate)).size;
+  document.getElementById('kpi-archive-sub').textContent = `Tự động lưu trữ qua ${archivedDaysCount} ngày trước`;
 
   const todayBadge = document.getElementById('admin-today-orders-badge');
   const archiveBadge = document.getElementById('admin-archive-tab-badge');
-  if (todayBadge) todayBadge.textContent = todayAllOrders.length;
+  if (todayBadge) todayBadge.textContent = todayOrders.length;
   if (archiveBadge) archiveBadge.textContent = archivedOrders.length;
 }
 
 /* ==========================================================================
-   ADMIN TAB 1: ĐƠN TRONG NGÀY & BIỂU ĐỒ DÒNG ĐƠN GỬI ĐẾN
+   TAB 1A: KẾ HOẠCH SẢN XUẤT & GIAO HÀNG HÔM NAY (SẢN XUẤT BAO NHIÊU, LÚC NÀO)
+   ========================================================================== */
+function renderDailyProductionPlan() {
+  const nowVN = getNowVN();
+  const grid = document.getElementById('daily-production-plan-grid');
+  const dateLabel = document.getElementById('today-plan-date-label');
+  if (dateLabel) dateLabel.textContent = formatDateVN(nowVN.isoDate);
+  if (!grid) return;
+
+  const todayOrders = getTodayOrders();
+
+  grid.innerHTML = state.shifts.map(shift => {
+    const live = getShiftLivePhase(shift, nowVN);
+    const shiftOrders = todayOrders.filter(o => o.shiftId === shift.id);
+
+    // 1. Tổng hợp số lượng từng món cần sản xuất cho ca này
+    const dishCounts = {};
+    let totalPortions = 0;
+    shiftOrders.forEach(o => {
+      o.items.forEach(i => {
+        dishCounts[i.dishId] = (dishCounts[i.dishId] || 0) + i.quantity;
+        totalPortions += i.quantity;
+      });
+    });
+
+    // 2. Tổng hợp số đơn & số suất theo từng điểm giao kèm giờ xuất xe ước tính
+    const hubCounts = {};
+    shiftOrders.forEach(o => {
+      if (!hubCounts[o.hubId]) hubCounts[o.hubId] = { orders: 0, portions: 0 };
+      hubCounts[o.hubId].orders += 1;
+      o.items.forEach(i => { hubCounts[o.hubId].portions += i.quantity; });
+    });
+
+    const dishListHtml = Object.keys(dishCounts).length === 0
+      ? `<div style="font-size:0.76rem; color:var(--text-muted); padding:0.35rem 0;">Chưa có đơn đặt cho ca này hôm nay.</div>`
+      : Object.entries(dishCounts)
+          .sort((a, b) => b[1] - a[1])
+          .map(([dishId, qty]) => {
+            const d = getDishById(dishId);
+            return `
+              <div class="plan-list-item">
+                <span>${d ? d.name : dishId}</span>
+                <strong style="color:var(--orange-600); font-family:var(--font-mono);">${qty} suất</strong>
+              </div>
+            `;
+          }).join('');
+
+    const deliveryMins = shift.deliveryHour * 60 + shift.deliveryMinute;
+    const hubListHtml = Object.keys(hubCounts).length === 0
+      ? `<div style="font-size:0.76rem; color:var(--text-muted); padding:0.35rem 0;">Chưa phát sinh điểm giao.</div>`
+      : Object.entries(hubCounts)
+          .map(([hubId, info]) => {
+            const h = getHubById(hubId);
+            const departStr = minutesToTimeStr(deliveryMins - (Number(h.travelMinutes) || 12) - 5);
+            return { h, info, departStr };
+          })
+          .sort((a, b) => a.departStr.localeCompare(b.departStr))
+          .map(({ h, info, departStr }) => `
+            <div class="plan-list-item">
+              <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${h.name}">
+                <strong style="font-family:var(--font-mono); color:var(--green-800);">${departStr}</strong> • ${h.name}
+              </span>
+              <strong style="white-space:nowrap; font-family:var(--font-mono);">${info.orders}đ (${info.portions}s)</strong>
+            </div>
+          `).join('');
+
+    const statusExtraText = live.isOpen
+      ? ` (Còn ${formatSecondsHMS(live.remainingSec)})`
+      : '';
+
+    return `
+      <div class="plan-shift-card ${live.cardClass}">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem; flex-wrap:wrap;">
+          <div>
+            <h4 style="font-size:1.02rem; font-weight:800; color:var(--green-900);">${shift.name}</h4>
+            <div style="font-size:0.76rem; color:var(--text-secondary); margin-top:2px;">
+              Tổng cần sản xuất: <strong style="color:var(--orange-600);">${totalPortions} suất</strong> (${shiftOrders.length} đơn)
+            </div>
+          </div>
+          <span class="badge ${live.badgeClass}">${live.label}${statusExtraText}</span>
+        </div>
+
+        <!-- 4 mốc thời gian cốt lõi: Chốt sổ -> Bắt đầu làm -> Giao hàng -> Xong ca -->
+        <div class="plan-milestones-row">
+          <div class="plan-milestone-box">
+            <div class="plan-milestone-label">1. Chốt sổ</div>
+            <div class="plan-milestone-time">${live.cutoffStr}</div>
+          </div>
+          <div class="plan-milestone-box" style="background:var(--orange-50); border-color:var(--orange-200);">
+            <div class="plan-milestone-label" style="color:var(--orange-700);">2. Bắt đầu làm</div>
+            <div class="plan-milestone-time" style="color:var(--orange-600);">${live.cookStartStr}</div>
+          </div>
+          <div class="plan-milestone-box" style="background:var(--green-50); border-color:var(--green-200);">
+            <div class="plan-milestone-label" style="color:var(--green-800);">3. Bắt đầu giao</div>
+            <div class="plan-milestone-time" style="color:var(--green-700);">${live.deliveryStr}</div>
+          </div>
+          <div class="plan-milestone-box">
+            <div class="plan-milestone-label">4. Xong ca</div>
+            <div class="plan-milestone-time">${live.endStr}</div>
+          </div>
+        </div>
+
+        <div class="plan-columns-2">
+          <div class="plan-subbox">
+            <div class="plan-subbox-title">🍳 Số lượng món cần sản xuất</div>
+            ${dishListHtml}
+          </div>
+          <div class="plan-subbox">
+            <div class="plan-subbox-title">📍 Điểm giao & Giờ xuất xe</div>
+            ${hubListHtml}
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+/* ==========================================================================
+   TAB 1B: DANH SÁCH ĐƠN TRONG NGÀY (+ ĐƠN ĐẶT SỚM NGÀY MAI)
    ========================================================================== */
 function renderAdminOrdersTab() {
   const tbody = document.getElementById('admin-orders-tbody');
   const countEl = document.getElementById('admin-orders-count');
-  const dateLabelEl = document.getElementById('today-orders-date-label');
+  const scopeSelect = document.getElementById('admin-orders-day-scope');
   const filterSelect = document.getElementById('admin-orders-filter-select');
-  const inflowEl = document.getElementById('today-inflow-analytics');
-
-  if (dateLabelEl) dateLabelEl.textContent = formatDateVN(state.simulatedDate);
   if (!tbody) return;
 
-  const todayOrders = getWorkingDayOrders();
+  const scope = scopeSelect ? scopeSelect.value : 'TODAY';
+  const baseOrders = scope === 'UPCOMING' ? getUpcomingOrders() : getTodayOrders();
 
   if (filterSelect) {
-    const currentFilter = filterSelect.value || state.adminOrdersFilter || 'ALL';
+    const cur = filterSelect.value || state.adminOrdersFilter || 'ALL';
     filterSelect.innerHTML = [
-      `<option value="ALL" ${currentFilter === 'ALL' ? 'selected' : ''}>Tất cả các ca hôm nay (${todayOrders.length} đơn)</option>`,
+      `<option value="ALL" ${cur === 'ALL' ? 'selected' : ''}>Tất cả các ca (${baseOrders.length} đơn)</option>`,
       ...state.shifts.map(s => {
-        const cnt = todayOrders.filter(o => o.shiftId === s.id).length;
-        return `<option value="${s.id}" ${currentFilter === s.id ? 'selected' : ''}>${s.shortName || s.name} (${cnt} đơn)</option>`;
+        const cnt = baseOrders.filter(o => o.shiftId === s.id).length;
+        return `<option value="${s.id}" ${cur === s.id ? 'selected' : ''}>${s.shortName} (${cnt} đơn)</option>`;
       })
     ].join('');
     state.adminOrdersFilter = filterSelect.value;
   }
 
-  const filterVal = state.adminOrdersFilter || 'ALL';
-  const filteredOrders = filterVal === 'ALL'
-    ? todayOrders
-    : todayOrders.filter(o => o.shiftId === filterVal);
+  const filtered = state.adminOrdersFilter === 'ALL'
+    ? baseOrders
+    : baseOrders.filter(o => o.shiftId === state.adminOrdersFilter);
 
   if (countEl) {
-    countEl.textContent = `${filteredOrders.length} đơn trong ngày ${formatDateVN(state.simulatedDate)}`;
+    countEl.textContent = scope === 'UPCOMING'
+      ? `${filtered.length} đơn đặt trước ngày tới`
+      : `${filtered.length} đơn hôm nay (${formatShortDateVN(getNowVN().isoDate)})`;
   }
 
-  // Biểu đồ phân bổ thời gian đặt hàng & mật độ suất theo điểm giao
-  if (inflowEl) {
-    if (filteredOrders.length === 0) {
-      inflowEl.innerHTML = `
-        <div style="grid-column: 1 / -1; text-align:center; padding:0.75rem; color:var(--text-secondary); font-size:0.83rem;">
-          🌤️ Ngày <strong>${formatDateVN(state.simulatedDate)}</strong> hiện có <strong>0 đơn</strong> (đã được làm mới hoàn toàn). Các đơn của ngày trước đã nằm an toàn trong tab <strong>🗄️ 7. Kho Dữ Liệu Lịch Sử</strong>!
-        </div>
-      `;
-    } else {
-      // Thống kê theo khung giờ khách bấm đặt
-      const buckets = [
-        { label: 'Trước 07:30', min: 0, max: 449, count: 0, portions: 0 },
-        { label: '07:30 – 08:00', min: 450, max: 480, count: 0, portions: 0 },
-        { label: '08:01 – 08:30', min: 481, max: 510, count: 0, portions: 0 },
-        { label: 'Sau 08:30', min: 511, max: 1440, count: 0, portions: 0 }
-      ];
-      filteredOrders.forEach(o => {
-        const m = timeToMinutes(o.orderTime || '08:00');
-        const p = o.items.reduce((s, i) => s + i.quantity, 0);
-        const b = buckets.find(bk => m >= bk.min && m <= bk.max) || buckets[buckets.length - 1];
-        b.count += 1;
-        b.portions += p;
-      });
-      const maxBucketPortions = Math.max(1, ...buckets.map(b => b.portions));
-
-      // Thống kê theo điểm nhận kèm giờ xuất xe
-      const hubStats = state.hubs.map(h => {
-        const list = filteredOrders.filter(o => o.hubId === h.id);
-        const portions = list.reduce((acc, o) => acc + o.items.reduce((s, i) => s + i.quantity, 0), 0);
-        const refShift = getShiftById(filterVal === 'ALL' ? state.adminFilterShiftId : filterVal);
-        const tl = calcHubDispatchTimeline(refShift, h, portions);
-        return { hub: h, count: list.length, portions, dispatchStr: tl.dispatchStr };
-      }).filter(x => x.count > 0).sort((a, b) => a.dispatchStr.localeCompare(b.dispatchStr));
-
-      const maxHubPortions = Math.max(1, ...hubStats.map(h => h.portions));
-
-      inflowEl.innerHTML = `
-        <div>
-          <div class="inflow-box-title">⏱️ Nhịp độ đơn gửi đến theo khung giờ đặt</div>
-          ${buckets.map(b => `
-            <div class="inflow-bar-row">
-              <span style="font-family:var(--font-mono); color:var(--text-secondary);">${b.label}</span>
-              <div class="inflow-bar-track">
-                <div class="inflow-bar-fill" style="width:${Math.round((b.portions / maxBucketPortions) * 100)}%;"></div>
-              </div>
-              <strong style="text-align:right; font-family:var(--font-mono);">${b.count}đ (${b.portions}s)</strong>
-            </div>
-          `).join('')}
-        </div>
-        <div>
-          <div class="inflow-box-title">🚀 Quy đổi Giờ Xuất Xe theo khoảng cách từng tuyến</div>
-          ${hubStats.map(hs => `
-            <div class="inflow-bar-row" style="grid-template-columns: 155px 1fr 95px;">
-              <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${hs.hub.name}">
-                <strong>${hs.dispatchStr}</strong> • ${hs.hub.name}
-              </span>
-              <div class="inflow-bar-track">
-                <div class="inflow-bar-fill" style="width:${Math.round((hs.portions / maxHubPortions) * 100)}%;"></div>
-              </div>
-              <strong style="text-align:right; font-family:var(--font-mono); color:var(--orange-600);">${hs.count}đ / ${hs.portions}s</strong>
-            </div>
-          `).join('')}
-        </div>
-      `;
-    }
-  }
-
-  if (filteredOrders.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:1.5rem;">Chưa có đơn hàng nào trong ngày ${formatDateVN(state.simulatedDate)}. Hãy đặt thử 1 đơn ở giao diện Khách hàng!</td></tr>`;
+  if (filtered.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:1.4rem;">
+      ${scope === 'UPCOMING'
+        ? 'Chưa có đơn nào khách đặt sớm cho ngày mai.'
+        : `Hôm nay (${formatDateVN(getNowVN().isoDate)}) chưa có đơn nào trong mục lọc này.`}
+    </td></tr>`;
     return;
   }
 
-  tbody.innerHTML = filteredOrders.map(order => {
+  tbody.innerHTML = filtered.map(order => {
     const shift = getShiftById(order.shiftId);
     const hub = getHubById(order.hubId);
-    const tl = calcHubDispatchTimeline(shift, hub, 5);
-    const itemsDesc = order.items.map(i => {
-      const d = getDishById(i.dishId);
-      return `${d ? d.name : 'Món ăn'} (x${i.quantity})`;
-    }).join(', ');
+    const itemsDesc = order.items.map(i => `${getDishById(i.dishId)?.name || 'Món'} (x${i.quantity})`).join(', ');
     const total = order.items.reduce((sum, i) => sum + i.price * i.quantity, 0);
 
     return `
@@ -1354,17 +1319,14 @@ function renderAdminOrdersTab() {
           <div style="font-size:0.75rem; color:var(--text-secondary);">📞 ${order.customerPhone}</div>
         </td>
         <td>
+          <div style="font-family:var(--font-mono); font-size:0.75rem; font-weight:700; color:var(--green-800); margin-bottom:2px;">${formatDateVN(order.serviceDate)}</div>
           <span class="badge badge-green">${shift.shortName}</span>
-          <div style="font-size:0.73rem; color:var(--orange-700); font-weight:700; margin-top:3px; font-family:var(--font-mono);">
-            🚀 Xuất xe: ${tl.dispatchStr}
-          </div>
         </td>
         <td>
           <strong>${hub.name}</strong>
-          <div style="font-size:0.72rem; color:var(--text-muted);">🛵 Đi đường ${hub.travelMinutes || 12} phút</div>
+          <div style="font-size:0.73rem; color:var(--text-muted);">${hub.spotNote || ''}</div>
         </td>
         <td>${itemsDesc}</td>
-        <td>${getFulfillmentBadgeHtml(order.fulfillmentStatus)}</td>
         <td>
           <strong style="color:var(--orange-600); font-family:var(--font-mono);">${formatVND(total)}</strong>
           <div style="font-size:0.71rem; color:var(--text-muted);">${order.paymentMethod}</div>
@@ -1375,452 +1337,7 @@ function renderAdminOrdersTab() {
 }
 
 /* ==========================================================================
-   ADMIN TAB 2: BẢNG ĐIỀU PHỐI XUẤT HÀNG & KIỂM ĐẾM 2 LỚP CHỐNG SÓT ĐƠN
-   ========================================================================== */
-function renderAdminHubTab() {
-  const shiftSelects = document.querySelectorAll('.admin-shift-filter-select');
-  shiftSelects.forEach(sel => {
-    sel.innerHTML = state.shifts.map(s =>
-      `<option value="${s.id}" ${s.id === state.adminFilterShiftId ? 'selected' : ''}>${s.name}</option>`
-    ).join('');
-  });
-
-  const shift = getShiftById(state.adminFilterShiftId);
-  const todayShiftOrders = getWorkingDayOrders().filter(o => o.shiftId === state.adminFilterShiftId);
-  const hubContainer = document.getElementById('admin-hub-density-grid');
-  const stripEl = document.getElementById('dispatch-priority-strip');
-  if (!hubContainer) return;
-
-  const currentMins = timeToMinutes(state.simulatedTime);
-
-  // Tính toán thông tin điều phối cho từng điểm giao và SẮP XẾP THEO GIỜ PHẢI XUẤT XE SỚM NHẤT
-  const hubBatches = state.hubs.map(hub => {
-    const ordersAtHub = todayShiftOrders.filter(o => o.hubId === hub.id);
-    const portionCount = ordersAtHub.reduce((acc, o) => acc + o.items.reduce((s, i) => s + i.quantity, 0), 0);
-    const hubRevenue = ordersAtHub.reduce((acc, o) => acc + o.items.reduce((s, i) => s + i.quantity * i.price, 0), 0);
-    const timeline = calcHubDispatchTimeline(shift, hub, portionCount);
-
-    const packedCount = ordersAtHub.filter(o => o.fulfillmentStatus !== 'NEW').length;
-    const shippingOrDoneCount = ordersAtHub.filter(o => o.fulfillmentStatus === 'SHIPPING' || o.fulfillmentStatus === 'DELIVERED').length;
-    const deliveredCount = ordersAtHub.filter(o => o.fulfillmentStatus === 'DELIVERED').length;
-
-    let urgencyClass = '';
-    let statusBadgeHtml = '';
-    if (ordersAtHub.length === 0) {
-      statusBadgeHtml = `<span class="badge" style="background:var(--bg-subtle); color:var(--text-muted);">⚪ Chưa có đơn ca này</span>`;
-    } else if (deliveredCount === ordersAtHub.length) {
-      urgencyClass = 'completed-batch';
-      statusBadgeHtml = `<span class="badge badge-green">✅ Đã giao đủ 100% (${deliveredCount}/${ordersAtHub.length})</span>`;
-    } else if (shippingOrDoneCount === ordersAtHub.length) {
-      statusBadgeHtml = `<span class="badge badge-info">🛵 Xe đã xuất bến • Đã trả ${deliveredCount}/${ordersAtHub.length}</span>`;
-    } else if (currentMins >= timeline.dispatchMins) {
-      urgencyClass = 'urgent-red';
-      statusBadgeHtml = `<span class="badge badge-danger">🔴 QUÁ GIỜ XUẤT XE (${timeline.dispatchStr})!</span>`;
-    } else if (timeline.dispatchMins - currentMins <= 25) {
-      urgencyClass = 'urgent-orange';
-      statusBadgeHtml = `<span class="badge badge-warning">🟠 Sắp tới giờ xuất xe (Còn ${timeline.dispatchMins - currentMins}p)</span>`;
-    } else {
-      statusBadgeHtml = `<span class="badge badge-green">🟢 Đang chuẩn bị (Xuất lúc ${timeline.dispatchStr})</span>`;
-    }
-
-    return {
-      hub,
-      ordersAtHub,
-      portionCount,
-      hubRevenue,
-      timeline,
-      packedCount,
-      shippingOrDoneCount,
-      deliveredCount,
-      urgencyClass,
-      statusBadgeHtml
-    };
-  }).sort((a, b) => {
-    // Ưu tiên điểm có đơn lên trên, sau đó xếp tuyến phải xuất xe sớm nhất lên đầu tiên!
-    if ((a.ordersAtHub.length > 0) !== (b.ordersAtHub.length > 0)) {
-      return a.ordersAtHub.length > 0 ? -1 : 1;
-    }
-    return a.timeline.dispatchMins - b.timeline.dispatchMins;
-  });
-
-  // Render Thanh thứ tự ưu tiên xuất chuyến
-  if (stripEl) {
-    const activeRoutes = hubBatches.filter(b => b.ordersAtHub.length > 0);
-    if (activeRoutes.length === 0) {
-      stripEl.innerHTML = `<span style="font-size:0.8rem; color:var(--text-secondary);">Chưa có chuyến xe nào cần điều phối cho <strong>${shift.shortName}</strong> ngày <strong>${formatDateVN(state.simulatedDate)}</strong>.</span>`;
-    } else {
-      stripEl.innerHTML = `
-        <strong style="font-size:0.78rem; color:var(--green-900); white-space:nowrap;">🚦 Thứ tự ưu tiên xuất bến:</strong>
-        ${activeRoutes.map((b, idx) => `
-          <div class="dispatch-route-pill">
-            <span class="badge badge-orange">#${idx + 1}</span>
-            <strong style="font-family:var(--font-mono); color:var(--orange-700);">${b.timeline.dispatchStr}</strong>
-            <span>${b.hub.name} (${b.ordersAtHub.length} đơn)</span>
-          </div>
-        `).join('<span>→</span>')}
-      `;
-    }
-  }
-
-  const dateCode = state.simulatedDate.slice(5).replace('-', '');
-
-  hubContainer.innerHTML = hubBatches.map((batch, idx) => {
-    const { hub, ordersAtHub, portionCount, hubRevenue, timeline, packedCount, shippingOrDoneCount, deliveredCount, urgencyClass, statusBadgeHtml } = batch;
-    const orderCount = ordersAtHub.length;
-    const lotCode = `LOT-${dateCode}-${hub.id.replace('HUB_', '')}`;
-    const searchVal = hubSearchQueries[hub.id] || '';
-    const qLower = searchVal.trim().toLowerCase();
-
-    const visibleOrders = qLower
-      ? ordersAtHub.filter(o =>
-          o.id.toLowerCase().includes(qLower) ||
-          o.customerName.toLowerCase().includes(qLower) ||
-          o.customerPhone.toLowerCase().includes(qLower)
-        )
-      : ordersAtHub;
-
-    const packPct = orderCount > 0 ? Math.round((packedCount / orderCount) * 100) : 0;
-    const missingPackCount = orderCount - packedCount;
-
-    const checklistHtml = orderCount === 0
-      ? `<div style="font-size:0.78rem; color:var(--text-muted); padding:0.75rem 0.25rem; text-align:center;">Không có đơn cần giao tại điểm này trong ca đang chọn.</div>`
-      : (visibleOrders.length === 0
-          ? `<div style="font-size:0.78rem; color:var(--text-muted); padding:0.65rem; text-align:center;">Không tìm thấy SĐT/Tên khớp "${searchVal}".</div>`
-          : visibleOrders.map(o => {
-              const dishText = o.items.map(i => {
-                const d = getDishById(i.dishId);
-                return `${d ? d.name : 'Món'} <strong>x${i.quantity}</strong>`;
-              }).join(', ');
-
-              let actionBtnHtml = '';
-              if (o.fulfillmentStatus === 'NEW') {
-                actionBtnHtml = `<button type="button" class="btn btn-primary btn-xs" onclick="setOrderFulfillment('${o.id}', 'PACKED')">📦 Đóng thùng</button>`;
-              } else if (o.fulfillmentStatus === 'PACKED') {
-                actionBtnHtml = `
-                  <div style="display:flex; align-items:center; gap:0.25rem;">
-                    <span class="badge badge-warning">📦 Trong thùng</span>
-                    <button type="button" class="btn btn-outline btn-xs" title="Hoàn tác" onclick="setOrderFulfillment('${o.id}', 'NEW')">↩️</button>
-                  </div>
-                `;
-              } else if (o.fulfillmentStatus === 'SHIPPING') {
-                actionBtnHtml = `<button type="button" class="btn btn-accent btn-xs" onclick="setOrderFulfillment('${o.id}', 'DELIVERED')">✅ Giao khách</button>`;
-              } else {
-                actionBtnHtml = `
-                  <div style="display:flex; align-items:center; gap:0.25rem;">
-                    <span class="badge badge-green">✅ Đã nhận</span>
-                    <button type="button" class="btn btn-outline btn-xs" title="Hoàn tác" onclick="setOrderFulfillment('${o.id}', 'SHIPPING')">↩️</button>
-                  </div>
-                `;
-              }
-
-              return `
-                <div class="checklist-order-row">
-                  <div style="flex:1; min-width:0;">
-                    <div style="font-weight:700; color:var(--text-main);">
-                      <span style="font-family:var(--font-mono); color:var(--green-800);">${o.id}</span> • ${o.customerName}
-                      <span style="font-family:var(--font-mono); color:var(--orange-700);">(${o.customerPhone})</span>
-                    </div>
-                    <div style="color:var(--text-secondary); font-size:0.74rem; margin-top:1px;">${dishText}</div>
-                  </div>
-                  <div style="flex-shrink:0;">${actionBtnHtml}</div>
-                </div>
-              `;
-            }).join('')
-        );
-
-    return `
-      <div class="hub-card ${urgencyClass}">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem;">
-          <div>
-            <div style="display:flex; align-items:center; gap:0.35rem; margin-bottom:0.3rem;">
-              <span class="badge badge-orange">Ưu tiên #${idx + 1}</span>
-              <span style="font-family:var(--font-mono); font-size:0.72rem; color:var(--text-muted); font-weight:700;">${lotCode}</span>
-            </div>
-            <h4 style="font-size:0.98rem; font-weight:800; color:var(--text-main);">${hub.name}</h4>
-          </div>
-          ${statusBadgeHtml}
-        </div>
-
-        <div style="font-size:0.75rem; color:var(--text-secondary); margin-top:0.3rem;">
-          📍 Điểm hẹn: ${hub.spotNote} • 🛵 Đi đường: <strong>${timeline.travelMins} phút</strong><br/>
-          👤 Phụ trách: <strong>${hub.shipperName}</strong>
-        </div>
-
-        <!-- Trục quy đổi ngược: Đóng thùng -> Xuất xe -> Tới điểm nhận -->
-        <div class="dispatch-timeline-box">
-          <div>📦 Đóng: <strong>${timeline.packStartStr}</strong></div>
-          <span>→</span>
-          <div style="color:var(--orange-700);">🚀 Xuất xe: <strong>${timeline.dispatchStr}</strong></div>
-          <span>→</span>
-          <div style="color:var(--green-800);">📍 Khách nhận: <strong>${timeline.deliveryStr}</strong></div>
-        </div>
-
-        <!-- Tiến độ Kiểm đếm Chống Sót Đơn -->
-        <div class="checklist-progress-wrap">
-          <div style="display:flex; justify-content:space-between; font-size:0.76rem; font-weight:700;">
-            <span>🔍 Kiểm đếm thùng: <strong style="color:${missingPackCount > 0 ? 'var(--orange-600)' : 'var(--green-700)'};">${packedCount}/${orderCount} đơn</strong> (${portionCount} suất)</span>
-            <span>Đã trả khách: <strong>${deliveredCount}/${orderCount}</strong></span>
-          </div>
-          <div class="checklist-bar-track">
-            <div class="checklist-bar-fill" style="width:${packPct}%;"></div>
-          </div>
-        </div>
-
-        ${orderCount > 0 ? `
-          <div style="margin-bottom:0.5rem;">
-            <input
-              type="search"
-              class="form-control"
-              style="padding:0.38rem 0.65rem; font-size:0.77rem;"
-              placeholder="🔎 Tìm nhanh SĐT (4 số cuối), tên khách hoặc mã đơn..."
-              value="${searchVal}"
-              oninput="handleHubOrderSearch('${hub.id}', this.value)"
-            />
-          </div>
-        ` : ''}
-
-        <div class="hub-orders-checklist">
-          ${checklistHtml}
-        </div>
-
-        ${orderCount > 0 ? `
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:0.4rem; flex-wrap:wrap; margin-top:auto; padding-top:0.5rem; border-top:1px solid var(--border-color);">
-            <button type="button" class="btn btn-outline btn-xs" onclick="packAllOrdersAtHub('${hub.id}')">
-              📦 Kiểm đủ tất cả (${orderCount})
-            </button>
-            <button type="button" class="btn btn-primary btn-xs" onclick="dispatchHubVehicle('${hub.id}')">
-              🚀 Xuất xe đi giao
-            </button>
-            <button type="button" class="btn btn-accent btn-xs" onclick="deliverAllAtHub('${hub.id}')">
-              ✅ Đã trả hết tại cổng
-            </button>
-          </div>
-        ` : ''}
-      </div>
-    `;
-  }).join('');
-}
-
-function handleHubOrderSearch(hubId, query) {
-  hubSearchQueries[hubId] = query;
-  renderAdminHubTab();
-  // Khôi phục con trỏ vào đúng ô tìm kiếm sau khi cập nhật DOM
-  const inputs = document.querySelectorAll('#admin-hub-density-grid input[type="search"]');
-  inputs.forEach(inp => {
-    if (inp.getAttribute('oninput') && inp.getAttribute('oninput').includes(`'${hubId}'`)) {
-      inp.focus();
-      const len = inp.value.length;
-      inp.setSelectionRange(len, len);
-    }
-  });
-}
-
-function setOrderFulfillment(orderId, newStatus) {
-  const order = state.orders.find(o => o.id === orderId);
-  if (!order) return;
-  order.fulfillmentStatus = newStatus;
-  saveState();
-  renderAdminKPIs();
-  renderAdminOrdersTab();
-  renderAdminHubTab();
-}
-
-function packAllOrdersAtHub(hubId) {
-  const list = getWorkingDayOrders().filter(o => o.shiftId === state.adminFilterShiftId && o.hubId === hubId);
-  let changed = 0;
-  list.forEach(o => {
-    if (o.fulfillmentStatus === 'NEW') {
-      o.fulfillmentStatus = 'PACKED';
-      changed += 1;
-    }
-  });
-  saveState();
-  renderAdminKPIs();
-  renderAdminOrdersTab();
-  renderAdminHubTab();
-  showToast(changed > 0 ? `Đã tích đóng thùng đủ ${list.length}/${list.length} đơn!` : 'Tất cả đơn tại điểm này đã được đóng thùng.');
-}
-
-function dispatchHubVehicle(hubId) {
-  const hub = getHubById(hubId);
-  const list = getWorkingDayOrders().filter(o => o.shiftId === state.adminFilterShiftId && o.hubId === hubId);
-  if (list.length === 0) return;
-
-  // CHỐT CHẶN CHỐNG SÓT ĐƠN: Không cho xuất xe nếu còn đơn chưa được tích đóng vào thùng!
-  const unpacked = list.filter(o => o.fulfillmentStatus === 'NEW');
-  if (unpacked.length > 0) {
-    showToast(`⚠️ CHỐNG SÓT ĐƠN: Còn ${unpacked.length} đơn (${unpacked.map(u => u.id).join(', ')}) chưa đóng vào thùng tại ${hub.name}!`);
-    return;
-  }
-
-  list.forEach(o => {
-    if (o.fulfillmentStatus === 'PACKED') {
-      o.fulfillmentStatus = 'SHIPPING';
-    }
-  });
-  saveState();
-  renderAdminKPIs();
-  renderAdminOrdersTab();
-  renderAdminHubTab();
-  showToast(`🚀 Đã xác nhận xuất xe cho lô ${hub.name} (${list.length} đơn đầy đủ, không sót)!`);
-}
-
-function deliverAllAtHub(hubId) {
-  const hub = getHubById(hubId);
-  const list = getWorkingDayOrders().filter(o => o.shiftId === state.adminFilterShiftId && o.hubId === hubId);
-  if (list.length === 0) return;
-  const unpacked = list.filter(o => o.fulfillmentStatus === 'NEW');
-  if (unpacked.length > 0) {
-    showToast(`⚠️ Còn ${unpacked.length} đơn chưa đóng thùng/xuất xe! Hãy kiểm đếm trước.`);
-    return;
-  }
-  list.forEach(o => {
-    o.fulfillmentStatus = 'DELIVERED';
-  });
-  saveState();
-  renderAdminKPIs();
-  renderAdminOrdersTab();
-  renderAdminHubTab();
-  showToast(`✅ Đã hoàn tất trả 100% đơn (${list.length} đơn) tại ${hub.name}!`);
-}
-
-/* ==========================================================================
-   ADMIN TAB 3: DỰ BÁO VẬT TƯ TRONG NGÀY & LỊCH NẤU JIT KHỚP CHUYẾN SỚM NHẤT
-   ========================================================================== */
-function handleAdminShiftFilterChange(shiftId) {
-  state.adminFilterShiftId = shiftId;
-  saveState(true);
-  renderAdminDashboard();
-}
-
-function renderAdminJitTab() {
-  const shiftSelects = document.querySelectorAll('.admin-shift-filter-select');
-  shiftSelects.forEach(sel => {
-    sel.innerHTML = state.shifts.map(s =>
-      `<option value="${s.id}" ${s.id === state.adminFilterShiftId ? 'selected' : ''}>${s.name}</option>`
-    ).join('');
-  });
-
-  const shift = getShiftById(state.adminFilterShiftId);
-  // CHỈ LẤY ĐƠN CỦA NGÀY ĐANG VẬN HÀNH
-  const shiftOrders = getWorkingDayOrders().filter(o => o.shiftId === state.adminFilterShiftId);
-
-  const dishCountMap = {};
-  shiftOrders.forEach(order => {
-    order.items.forEach(item => {
-      dishCountMap[item.dishId] = (dishCountMap[item.dishId] || 0) + item.quantity;
-    });
-  });
-
-  // Tìm mốc bắt đầu đóng thùng của tuyến phải đi SỚM NHẤT trong ca này để bếp nấu kịp!
-  let earliestPackMins = shift.deliveryHour * 60 + shift.deliveryMinute - 25;
-  const activeHubIds = [...new Set(shiftOrders.map(o => o.hubId))];
-  if (activeHubIds.length > 0) {
-    const packTimes = activeHubIds.map(hid => {
-      const h = getHubById(hid);
-      const pCount = shiftOrders.filter(o => o.hubId === hid).reduce((acc, o) => acc + o.items.reduce((s, i) => s + i.quantity, 0), 0);
-      return calcHubDispatchTimeline(shift, h, pCount).packStartMins;
-    });
-    earliestPackMins = Math.min(...packTimes);
-  }
-
-  const materialTotals = {};
-  const dishSummaryRows = [];
-
-  Object.keys(dishCountMap).forEach(dishId => {
-    const qty = dishCountMap[dishId];
-    const dish = getDishById(dishId);
-    if (!dish || qty <= 0) return;
-
-    const batchCookMinutes = Math.ceil((qty * dish.prepMinutesPerPortion) / 1.5 + 12);
-    dishSummaryRows.push({
-      dish,
-      qty,
-      batchCookMinutes
-    });
-
-    (dish.bom || []).forEach(bomItem => {
-      const key = `${bomItem.name.toLowerCase()}__${bomItem.unit}`;
-      if (!materialTotals[key]) {
-        materialTotals[key] = {
-          name: bomItem.name,
-          unit: bomItem.unit,
-          totalAmount: 0,
-          usedInDishes: []
-        };
-      }
-      const needed = qty * bomItem.amount;
-      materialTotals[key].totalAmount += needed;
-      materialTotals[key].usedInDishes.push(`${dish.name} (${qty} suất × ${bomItem.amount}${bomItem.unit})`);
-    });
-  });
-
-  const jitContainer = document.getElementById('admin-jit-schedule-container');
-  if (jitContainer) {
-    if (dishSummaryRows.length === 0) {
-      jitContainer.innerHTML = `<div style="padding:1rem; color:var(--text-muted);">Ngày ${formatDateVN(state.simulatedDate)} chưa có đơn trong ca này — Không phát sinh lệnh nấu.</div>`;
-    } else {
-      jitContainer.innerHTML = dishSummaryRows.map(row => {
-        const startCookMins = earliestPackMins - row.batchCookMinutes;
-        const startPrepMins = startCookMins - 20;
-        return `
-          <div class="jit-card">
-            <div>
-              <div style="font-weight:800; font-size:0.95rem; color:var(--green-900);">
-                🍱 ${row.dish.name} — <span style="color:var(--orange-600);">${row.qty} suất hôm nay</span>
-              </div>
-              <div style="font-size:0.76rem; color:var(--text-secondary); margin-top:0.2rem;">
-                Định mức: ${row.dish.prepMinutesPerPortion}p/suất • Nấu mẻ JIT: ~${row.batchCookMinutes} phút
-              </div>
-            </div>
-            <div class="jit-time-steps">
-              <div class="jit-step-pill">
-                <span style="color:var(--text-muted);">Sơ chế:</span> <strong>${minutesToTimeStr(startPrepMins)}</strong>
-              </div>
-              <span>→</span>
-              <div class="jit-step-pill" style="border-color:var(--orange-500); background:var(--orange-50);">
-                <span style="color:var(--orange-700);">🔥 Bật bếp:</span> <strong style="color:var(--orange-600);">${minutesToTimeStr(startCookMins)}</strong>
-              </div>
-              <span>→</span>
-              <div class="jit-step-pill" style="border-color:var(--green-600); background:var(--green-50);">
-                <span style="color:var(--green-800);">📦 Giao đóng thùng:</span> <strong style="color:var(--green-700);">${minutesToTimeStr(earliestPackMins)}</strong>
-              </div>
-            </div>
-          </div>
-        `;
-      }).join('');
-    }
-  }
-
-  const mrpTbody = document.getElementById('admin-mrp-tbody');
-  const materialsList = Object.values(materialTotals);
-  if (mrpTbody) {
-    if (materialsList.length === 0) {
-      mrpTbody.innerHTML = `<tr><td colspan="4" style="text-align:center; color:var(--text-muted); padding:1.25rem;">Chưa phát sinh nguyên vật liệu cần mua cho ngày ${formatDateVN(state.simulatedDate)}.</td></tr>`;
-    } else {
-      mrpTbody.innerHTML = materialsList.map((mat, idx) => {
-        let displayQty = `${mat.totalAmount.toLocaleString('vi-VN')} ${mat.unit}`;
-        if (mat.unit === 'gram' && mat.totalAmount >= 1000) {
-          displayQty = `${(mat.totalAmount / 1000).toFixed(2)} kg (${mat.totalAmount.toLocaleString('vi-VN')} g)`;
-        } else if (mat.unit === 'ml' && mat.totalAmount >= 1000) {
-          displayQty = `${(mat.totalAmount / 1000).toFixed(2)} lít (${mat.totalAmount.toLocaleString('vi-VN')} ml)`;
-        }
-
-        return `
-          <tr>
-            <td><strong>#${idx + 1}</strong></td>
-            <td><strong>${mat.name}</strong></td>
-            <td><span class="badge badge-orange" style="font-size:0.83rem;">${displayQty}</span></td>
-            <td style="font-size:0.77rem; color:var(--text-secondary);">${mat.usedInDishes.join(' + ')}</td>
-          </tr>
-        `;
-      }).join('');
-    }
-  }
-}
-
-/* ==========================================================================
-   ADMIN TAB 4: QUẢN LÝ THỰC ĐƠN & CẬP NHẬT HÌNH ẢNH
+   TAB 2: QUẢN LÝ THỰC ĐƠN & HÌNH ẢNH
    ========================================================================== */
 function renderAdminMenuTab() {
   const tbody = document.getElementById('admin-menu-tbody');
@@ -1835,17 +1352,14 @@ function renderAdminMenuTab() {
         <div style="font-size:0.75rem; color:var(--text-secondary); max-width:300px;">${dish.description}</div>
       </td>
       <td><span class="badge badge-green">${dish.category}</span></td>
-      <td><strong style="color:var(--orange-600);">${formatVND(dish.price)}</strong></td>
+      <td><strong style="color:var(--orange-600); font-family:var(--font-mono);">${formatVND(dish.price)}</strong></td>
       <td>
         <button class="badge ${dish.available ? 'badge-green' : 'badge-danger'}" style="border:none; cursor:pointer;" onclick="toggleDishAvailability('${dish.id}')">
           ${dish.available ? '🟢 Đang mở bán' : '🔴 Tạm ngưng'}
         </button>
       </td>
       <td>
-        <div style="display:flex; gap:0.4rem;">
-          <button class="btn btn-outline btn-sm" onclick="startEditDish('${dish.id}')">✏️ Sửa & Đổi ảnh</button>
-          <button class="btn btn-outline btn-sm" onclick="openBomForDish('${dish.id}')">⚖️ BOM</button>
-        </div>
+        <button class="btn btn-outline btn-sm" onclick="startEditDish('${dish.id}')">✏️ Sửa & Đổi ảnh</button>
       </td>
     </tr>
   `).join('');
@@ -1865,16 +1379,13 @@ function renderPresetThumbnails() {
 }
 
 function selectPresetImage(url) {
-  const input = document.getElementById('dish-image-url-input');
-  const preview = document.getElementById('dish-image-preview');
-  input.value = url;
-  preview.src = url;
+  document.getElementById('dish-image-url-input').value = url;
+  document.getElementById('dish-image-preview').src = url;
   renderPresetThumbnails();
 }
 
 function handleImageUrlInput(url) {
-  const preview = document.getElementById('dish-image-preview');
-  if (url && url.trim()) preview.src = url.trim();
+  if (url && url.trim()) document.getElementById('dish-image-preview').src = url.trim();
   renderPresetThumbnails();
 }
 
@@ -1883,9 +1394,8 @@ function handleLocalImageUpload(event) {
   if (!file) return;
   const reader = new FileReader();
   reader.onload = function(e) {
-    const dataUrl = e.target.result;
-    document.getElementById('dish-image-url-input').value = dataUrl;
-    document.getElementById('dish-image-preview').src = dataUrl;
+    document.getElementById('dish-image-url-input').value = e.target.result;
+    document.getElementById('dish-image-preview').src = e.target.result;
     showToast('Đã tải ảnh lên! Nhấn Lưu để đồng bộ ngay.');
   };
   reader.readAsDataURL(file);
@@ -1918,9 +1428,8 @@ function resetDishForm() {
   document.getElementById('dish-calories-input').value = '610 kcal';
   document.getElementById('dish-desc-input').value = '';
   document.getElementById('dish-available-input').checked = true;
-  const defaultImg = PRESET_IMAGES[0].url;
-  document.getElementById('dish-image-url-input').value = defaultImg;
-  document.getElementById('dish-image-preview').src = defaultImg;
+  document.getElementById('dish-image-url-input').value = PRESET_IMAGES[0].url;
+  document.getElementById('dish-image-preview').src = PRESET_IMAGES[0].url;
   renderPresetThumbnails();
 }
 
@@ -1933,7 +1442,6 @@ function saveDishForm(event) {
   const description = document.getElementById('dish-desc-input').value.trim();
   const available = document.getElementById('dish-available-input').checked;
   const image = document.getElementById('dish-image-url-input').value.trim() || PRESET_IMAGES[0].url;
-
   if (!name) return;
 
   if (state.editingDishId) {
@@ -1941,24 +1449,16 @@ function saveDishForm(event) {
     if (existing) Object.assign(existing, { name, category, price, calories, description, available, image });
     showToast(`Đã cập nhật món "${name}"!`);
   } else {
-    const newId = 'DISH_' + Date.now().toString().slice(-4);
     state.dishes.push({
-      id: newId,
+      id: 'DISH_' + Date.now().toString().slice(-4),
       name,
       category,
       price,
       calories,
-      prepMinutesPerPortion: 2.5,
       available,
       description,
-      image,
-      bom: [
-        { id: 'b_' + Date.now(), name: 'Gạo tám thơm ST25', amount: 130, unit: 'gram' },
-        { id: 'b_' + (Date.now() + 1), name: 'Nguyên liệu chính', amount: 160, unit: 'gram' },
-        { id: 'b_' + (Date.now() + 2), name: 'Rau củ tươi', amount: 90, unit: 'gram' }
-      ]
+      image
     });
-    state.bomSelectedDishId = newId;
     showToast(`Đã thêm món "${name}" vào thực đơn!`);
   }
 
@@ -1975,124 +1475,10 @@ function toggleDishAvailability(dishId) {
   saveState();
   renderAdminDashboard();
   renderCustomerView();
-  showToast(`Đã chuyển "${dish.name}" sang: ${dish.available ? 'Đang mở bán' : 'Tạm ngưng'}`);
 }
 
 /* ==========================================================================
-   ADMIN TAB 5: THIẾT LẬP ĐỊNH MỨC MÓN ĂN - BOM
-   ========================================================================== */
-function openBomForDish(dishId) {
-  state.bomSelectedDishId = dishId;
-  switchAdminTab('TAB_BOM');
-}
-
-function renderAdminBomTab() {
-  const selectEl = document.getElementById('bom-dish-select');
-  if (!selectEl) return;
-
-  if (!getDishById(state.bomSelectedDishId) && state.dishes.length > 0) {
-    state.bomSelectedDishId = state.dishes[0].id;
-  }
-
-  selectEl.innerHTML = state.dishes.map(d =>
-    `<option value="${d.id}" ${d.id === state.bomSelectedDishId ? 'selected' : ''}>${d.name} (${formatVND(d.price)})</option>`
-  ).join('');
-
-  const dish = getDishById(state.bomSelectedDishId);
-  if (!dish) return;
-
-  document.getElementById('bom-prep-time-input').value = dish.prepMinutesPerPortion;
-  document.getElementById('bom-current-dish-title').textContent = dish.name;
-
-  const tbody = document.getElementById('bom-ingredients-tbody');
-  tbody.innerHTML = (dish.bom || []).map(item => `
-    <tr>
-      <td><strong>${item.name}</strong></td>
-      <td>
-        <input
-          type="number"
-          min="0.1"
-          step="any"
-          class="form-control"
-          style="max-width:110px; padding:0.35rem 0.5rem;"
-          value="${item.amount}"
-          onchange="updateBomIngredientAmount('${dish.id}', '${item.id}', this.value)"
-        />
-      </td>
-      <td><span class="badge badge-green">${item.unit} / 1 suất</span></td>
-      <td>
-        <button class="btn btn-outline btn-sm" onclick="removeBomIngredient('${dish.id}', '${item.id}')">🗑️ Xóa</button>
-      </td>
-    </tr>
-  `).join('');
-}
-
-function handleBomDishChange(dishId) {
-  state.bomSelectedDishId = dishId;
-  saveState(true);
-  renderAdminBomTab();
-}
-
-function saveDishPrepTime() {
-  const dish = getDishById(state.bomSelectedDishId);
-  if (!dish) return;
-  const val = parseFloat(document.getElementById('bom-prep-time-input').value);
-  if (val > 0) {
-    dish.prepMinutesPerPortion = val;
-    saveState();
-    renderAdminDashboard();
-    showToast(`Đã lưu thời gian chế biến "${dish.name}": ${val} phút/suất`);
-  }
-}
-
-function updateBomIngredientAmount(dishId, bomItemId, newVal) {
-  const dish = getDishById(dishId);
-  if (!dish) return;
-  const item = (dish.bom || []).find(b => b.id === bomItemId);
-  if (item) {
-    item.amount = parseFloat(newVal) || 0;
-    saveState();
-    renderAdminJitTab();
-    showToast(`Đã cập nhật định lượng "${item.name}": ${item.amount} ${item.unit}/suất`);
-  }
-}
-
-function addBomIngredient(event) {
-  event.preventDefault();
-  const dish = getDishById(state.bomSelectedDishId);
-  if (!dish) return;
-
-  const nameEl = document.getElementById('new-bom-name');
-  const amountEl = document.getElementById('new-bom-amount');
-  const unitEl = document.getElementById('new-bom-unit');
-
-  const name = nameEl.value.trim();
-  const amount = parseFloat(amountEl.value);
-  const unit = unitEl.value;
-
-  if (!name || !(amount > 0)) return;
-
-  dish.bom = dish.bom || [];
-  dish.bom.push({ id: 'bom_' + Date.now(), name, amount, unit });
-
-  nameEl.value = '';
-  amountEl.value = '';
-  saveState();
-  renderAdminDashboard();
-  showToast(`Đã thêm "${name}" vào BOM món ${dish.name}`);
-}
-
-function removeBomIngredient(dishId, bomItemId) {
-  const dish = getDishById(dishId);
-  if (!dish) return;
-  dish.bom = (dish.bom || []).filter(b => b.id !== bomItemId);
-  saveState();
-  renderAdminDashboard();
-  showToast('Đã xóa nguyên liệu khỏi BOM');
-}
-
-/* ==========================================================================
-   ADMIN TAB 6: THIẾT LẬP LINH ĐỘNG CA NHẬN & ĐỊA ĐIỂM GIAO (+ PHÚT ĐI ĐƯỜNG)
+   TAB 3: THIẾT LẬP LINH ĐỘNG CA NHẬN HÀNG & ĐỊA ĐIỂM GIAO
    ========================================================================== */
 function renderAdminConfigTab() {
   const shiftsTbody = document.getElementById('admin-shifts-tbody');
@@ -2102,15 +1488,16 @@ function renderAdminConfigTab() {
     shiftsTbody.innerHTML = state.shifts.map(s => {
       const cutoffStr = `${pad2(s.cutoffHour)}:${pad2(s.cutoffMinute)}`;
       const deliveryStr = `${pad2(s.deliveryHour)}:${pad2(s.deliveryMinute)}`;
+      const endStr = `${pad2(s.endHour ?? s.deliveryHour)}:${pad2(s.endMinute ?? 30)}`;
       const isActive = s.active !== false;
       return `
         <tr>
           <td>
             <strong>${s.name}</strong>
-            <div style="font-size:0.74rem; color:var(--text-muted);">Nhãn gọn: ${s.shortName}</div>
+            <div style="font-size:0.73rem; color:var(--text-muted);">Nhãn gọn: ${s.shortName}</div>
           </td>
-          <td style="font-family:var(--font-mono); font-size:0.8rem;">
-            <span style="color:var(--orange-600); font-weight:700;">Chốt ${cutoffStr}</span> → <strong style="color:var(--green-800);">Giao ${deliveryStr}</strong>
+          <td style="font-family:var(--font-mono); font-size:0.78rem;">
+            <span style="color:var(--orange-600); font-weight:700;">${cutoffStr}</span> → <strong>${deliveryStr}</strong> → <span style="color:var(--green-800);">${endStr}</span>
           </td>
           <td>
             <button type="button" class="badge ${isActive ? 'badge-green' : 'badge-danger'}" style="border:none; cursor:pointer;" onclick="toggleShiftActive('${s.id}')">
@@ -2118,7 +1505,7 @@ function renderAdminConfigTab() {
             </button>
           </td>
           <td>
-            <div style="display:flex; gap:0.35rem;">
+            <div style="display:flex; gap:0.3rem;">
               <button type="button" class="btn btn-outline btn-sm" onclick="startEditShift('${s.id}')">✏️</button>
               <button type="button" class="btn btn-outline btn-sm" onclick="deleteShift('${s.id}')">🗑️</button>
             </div>
@@ -2135,12 +1522,11 @@ function renderAdminConfigTab() {
         <tr>
           <td>
             <strong>${h.name}</strong>
-            <div style="font-size:0.74rem; color:var(--green-700); font-weight:600;">🏫 ${h.university}</div>
-            <div style="font-size:0.73rem; color:var(--text-muted);">📍 ${h.spotNote}</div>
+            <div style="font-size:0.73rem; color:var(--green-700); font-weight:600;">🏫 ${h.university}</div>
           </td>
-          <td style="font-size:0.77rem;">
-            <span class="badge badge-orange" style="margin-bottom:3px;">🛵 Xe chạy ${h.travelMinutes || 12} phút</span>
-            <div style="color:var(--text-secondary);">${h.shipperName}</div>
+          <td style="font-size:0.76rem;">
+            <div>📍 ${h.spotNote}</div>
+            <span class="badge badge-orange" style="margin-top:3px;">🛵 Đi ${h.travelMinutes || 12} phút</span>
           </td>
           <td>
             <button type="button" class="badge ${isActive ? 'badge-green' : 'badge-danger'}" style="border:none; cursor:pointer;" onclick="toggleHubActive('${h.id}')">
@@ -2148,7 +1534,7 @@ function renderAdminConfigTab() {
             </button>
           </td>
           <td>
-            <div style="display:flex; gap:0.35rem;">
+            <div style="display:flex; gap:0.3rem;">
               <button type="button" class="btn btn-outline btn-sm" onclick="startEditHub('${h.id}')">✏️</button>
               <button type="button" class="btn btn-outline btn-sm" onclick="deleteHub('${h.id}')">🗑️</button>
             </div>
@@ -2162,20 +1548,24 @@ function renderAdminConfigTab() {
 function autoSuggestCutoffTime() {
   const deliveryEl = document.getElementById('shift-delivery-time');
   const cutoffEl = document.getElementById('shift-cutoff-time');
-  if (!deliveryEl || !cutoffEl || !deliveryEl.value) return;
-  cutoffEl.value = minutesToTimeStr(timeToMinutes(deliveryEl.value) - 150);
+  const endEl = document.getElementById('shift-end-time');
+  if (!deliveryEl || !deliveryEl.value) return;
+  const delMins = timeToMinutes(deliveryEl.value);
+  if (cutoffEl) cutoffEl.value = minutesToTimeStr(delMins - 150);
+  if (endEl) endEl.value = minutesToTimeStr(delMins + 30);
 }
 
 function startEditShift(shiftId) {
-  const shift = state.shifts.find(s => s.id === shiftId);
-  if (!shift) return;
-  state.editingShiftId = shift.id;
-  document.getElementById('shift-form-title').textContent = `✏️ Sửa ca: ${shift.shortName || shift.name}`;
-  document.getElementById('shift-name-input').value = shift.name;
-  document.getElementById('shift-short-input').value = shift.shortName || shift.name;
-  document.getElementById('shift-delivery-time').value = `${pad2(shift.deliveryHour)}:${pad2(shift.deliveryMinute)}`;
-  document.getElementById('shift-cutoff-time').value = `${pad2(shift.cutoffHour)}:${pad2(shift.cutoffMinute)}`;
-  document.getElementById('shift-active-input').checked = shift.active !== false;
+  const s = state.shifts.find(x => x.id === shiftId);
+  if (!s) return;
+  state.editingShiftId = s.id;
+  document.getElementById('shift-form-title').textContent = `✏️ Sửa ca: ${s.shortName}`;
+  document.getElementById('shift-name-input').value = s.name;
+  document.getElementById('shift-short-input').value = s.shortName;
+  document.getElementById('shift-cutoff-time').value = `${pad2(s.cutoffHour)}:${pad2(s.cutoffMinute)}`;
+  document.getElementById('shift-delivery-time').value = `${pad2(s.deliveryHour)}:${pad2(s.deliveryMinute)}`;
+  document.getElementById('shift-end-time').value = `${pad2(s.endHour ?? s.deliveryHour)}:${pad2(s.endMinute ?? 30)}`;
+  document.getElementById('shift-active-input').checked = s.active !== false;
 }
 
 function resetShiftForm() {
@@ -2185,8 +1575,9 @@ function resetShiftForm() {
   titleEl.textContent = '+ Thêm ca nhận hàng mới';
   document.getElementById('shift-name-input').value = '';
   document.getElementById('shift-short-input').value = '';
-  document.getElementById('shift-delivery-time').value = '16:30';
   document.getElementById('shift-cutoff-time').value = '14:00';
+  document.getElementById('shift-delivery-time').value = '16:30';
+  document.getElementById('shift-end-time').value = '17:00';
   document.getElementById('shift-active-input').checked = true;
 }
 
@@ -2194,28 +1585,22 @@ function saveShiftForm(event) {
   event.preventDefault();
   const name = document.getElementById('shift-name-input').value.trim();
   const shortName = document.getElementById('shift-short-input').value.trim() || name;
-  const [deliveryHour, deliveryMinute] = (document.getElementById('shift-delivery-time').value || '11:30').split(':').map(Number);
   const [cutoffHour, cutoffMinute] = (document.getElementById('shift-cutoff-time').value || '09:00').split(':').map(Number);
+  const [deliveryHour, deliveryMinute] = (document.getElementById('shift-delivery-time').value || '11:30').split(':').map(Number);
+  const [endHour, endMinute] = (document.getElementById('shift-end-time').value || '12:00').split(':').map(Number);
   const active = document.getElementById('shift-active-input').checked;
-
   if (!name) return;
 
   if (state.editingShiftId) {
-    const existing = state.shifts.find(s => s.id === state.editingShiftId);
-    if (existing) Object.assign(existing, { name, shortName, deliveryHour, deliveryMinute, cutoffHour, cutoffMinute, active });
+    const ex = state.shifts.find(s => s.id === state.editingShiftId);
+    if (ex) Object.assign(ex, { name, shortName, cutoffHour, cutoffMinute, deliveryHour, deliveryMinute, endHour, endMinute, active });
     showToast(`Đã cập nhật "${shortName}"!`);
   } else {
     state.shifts.push({
       id: 'SHIFT_' + Date.now().toString().slice(-5),
-      name,
-      shortName,
-      deliveryHour,
-      deliveryMinute,
-      cutoffHour,
-      cutoffMinute,
-      active
+      name, shortName, cutoffHour, cutoffMinute, deliveryHour, deliveryMinute, endHour, endMinute, active
     });
-    showToast(`Đã thêm ca nhận mới "${shortName}"!`);
+    showToast(`Đã thêm ca nhận "${shortName}"!`);
   }
 
   ensureValidSelections();
@@ -2226,13 +1611,13 @@ function saveShiftForm(event) {
 }
 
 function toggleShiftActive(shiftId) {
-  const shift = state.shifts.find(s => s.id === shiftId);
-  if (!shift) return;
-  if (shift.active !== false && state.shifts.filter(s => s.active !== false).length <= 1) {
+  const s = state.shifts.find(x => x.id === shiftId);
+  if (!s) return;
+  if (s.active !== false && state.shifts.filter(x => x.active !== false).length <= 1) {
     showToast('Cần giữ lại ít nhất 1 ca nhận hàng đang mở!');
     return;
   }
-  shift.active = shift.active === false;
+  s.active = s.active === false;
   ensureValidSelections();
   saveState();
   renderAdminDashboard();
@@ -2240,30 +1625,25 @@ function toggleShiftActive(shiftId) {
 }
 
 function deleteShift(shiftId) {
-  if (state.shifts.length <= 1) {
-    showToast('Không thể xóa hết tất cả các ca nhận hàng!');
-    return;
-  }
+  if (state.shifts.length <= 1) return showToast('Không thể xóa hết ca nhận!');
   state.shifts = state.shifts.filter(s => s.id !== shiftId);
   ensureValidSelections();
   saveState();
   resetShiftForm();
   renderAdminDashboard();
   renderCustomerView();
-  showToast('Đã xóa ca nhận hàng');
 }
 
 function startEditHub(hubId) {
-  const hub = state.hubs.find(h => h.id === hubId);
-  if (!hub) return;
-  state.editingHubId = hub.id;
-  document.getElementById('hub-form-title').textContent = `✏️ Sửa điểm: ${hub.name}`;
-  document.getElementById('hub-name-input').value = hub.name;
-  document.getElementById('hub-uni-input').value = hub.university || '';
-  document.getElementById('hub-spot-input').value = hub.spotNote || '';
-  document.getElementById('hub-travel-input').value = hub.travelMinutes || 12;
-  document.getElementById('hub-shipper-input').value = hub.shipperName || '';
-  document.getElementById('hub-active-input').checked = hub.active !== false;
+  const h = state.hubs.find(x => x.id === hubId);
+  if (!h) return;
+  state.editingHubId = h.id;
+  document.getElementById('hub-form-title').textContent = `✏️ Sửa điểm: ${h.name}`;
+  document.getElementById('hub-name-input').value = h.name;
+  document.getElementById('hub-uni-input').value = h.university || '';
+  document.getElementById('hub-spot-input').value = h.spotNote || '';
+  document.getElementById('hub-travel-input').value = h.travelMinutes || 12;
+  document.getElementById('hub-active-input').checked = h.active !== false;
 }
 
 function resetHubForm() {
@@ -2275,7 +1655,6 @@ function resetHubForm() {
   document.getElementById('hub-uni-input').value = '';
   document.getElementById('hub-spot-input').value = '';
   document.getElementById('hub-travel-input').value = 15;
-  document.getElementById('hub-shipper-input').value = '';
   document.getElementById('hub-active-input').checked = true;
 }
 
@@ -2285,26 +1664,19 @@ function saveHubForm(event) {
   const university = document.getElementById('hub-uni-input').value.trim() || 'Điểm tập kết';
   const spotNote = document.getElementById('hub-spot-input').value.trim();
   const travelMinutes = Math.max(1, Number(document.getElementById('hub-travel-input').value) || 12);
-  const shipperName = document.getElementById('hub-shipper-input').value.trim() || 'Đội xe Bếp Xanh';
   const active = document.getElementById('hub-active-input').checked;
-
   if (!name) return;
 
   if (state.editingHubId) {
-    const existing = state.hubs.find(h => h.id === state.editingHubId);
-    if (existing) Object.assign(existing, { name, university, spotNote, travelMinutes, shipperName, active });
-    showToast(`Đã cập nhật "${name}" (Đi đường ${travelMinutes}p)!`);
+    const ex = state.hubs.find(h => h.id === state.editingHubId);
+    if (ex) Object.assign(ex, { name, university, spotNote, travelMinutes, active });
+    showToast(`Đã cập nhật "${name}"!`);
   } else {
     state.hubs.push({
       id: 'HUB_' + Date.now().toString().slice(-5),
-      name,
-      university,
-      spotNote,
-      travelMinutes,
-      shipperName,
-      active
+      name, university, spotNote, travelMinutes, active
     });
-    showToast(`Đã thêm điểm nhận "${name}" (Đi đường ${travelMinutes}p)!`);
+    showToast(`Đã thêm điểm nhận "${name}"!`);
   }
 
   ensureValidSelections();
@@ -2315,13 +1687,13 @@ function saveHubForm(event) {
 }
 
 function toggleHubActive(hubId) {
-  const hub = state.hubs.find(h => h.id === hubId);
-  if (!hub) return;
-  if (hub.active !== false && state.hubs.filter(h => h.active !== false).length <= 1) {
-    showToast('Cần giữ lại ít nhất 1 địa điểm nhận hàng đang mở!');
+  const h = state.hubs.find(x => x.id === hubId);
+  if (!h) return;
+  if (h.active !== false && state.hubs.filter(x => x.active !== false).length <= 1) {
+    showToast('Cần giữ lại ít nhất 1 địa điểm đang mở!');
     return;
   }
-  hub.active = hub.active === false;
+  h.active = h.active === false;
   ensureValidSelections();
   saveState();
   renderAdminDashboard();
@@ -2329,21 +1701,17 @@ function toggleHubActive(hubId) {
 }
 
 function deleteHub(hubId) {
-  if (state.hubs.length <= 1) {
-    showToast('Không thể xóa hết địa điểm nhận hàng!');
-    return;
-  }
+  if (state.hubs.length <= 1) return showToast('Không thể xóa hết địa điểm nhận!');
   state.hubs = state.hubs.filter(h => h.id !== hubId);
   ensureValidSelections();
   saveState();
   resetHubForm();
   renderAdminDashboard();
   renderCustomerView();
-  showToast('Đã xóa địa điểm nhận hàng');
 }
 
 /* ==========================================================================
-   ADMIN TAB 7: KHO DỮ LIỆU LỊCH SỬ (DATA WAREHOUSE & CSV EXPORT)
+   TAB 4: KHO DỮ LIỆU LỊCH SỬ (TỰ ĐỘNG CHỨA MỌI ĐƠN NGÀY CŨ)
    ========================================================================== */
 function clearArchiveDateFilter() {
   const fromEl = document.getElementById('archive-from-date');
@@ -2410,28 +1778,27 @@ function renderAdminArchiveTab() {
     summaryEl.innerHTML = `
       <div class="archive-stat-box">
         <div class="kpi-label">Đơn trong khoảng lọc</div>
-        <div class="kpi-value" style="font-size:1.28rem;">${filtered.length} đơn</div>
+        <div class="kpi-value" style="font-size:1.25rem;">${filtered.length} đơn</div>
         <div class="kpi-sub">Tổng toàn kho: ${allArchived.length} đơn cũ</div>
       </div>
       <div class="archive-stat-box">
-        <div class="kpi-label">Tổng suất ăn đã phục vụ</div>
-        <div class="kpi-value" style="font-size:1.28rem;">${totalPortions} suất</div>
-        <div class="kpi-sub">Dữ liệu thực tế để dự báo nhập sỉ</div>
+        <div class="kpi-label">Tổng suất đã phục vụ</div>
+        <div class="kpi-value" style="font-size:1.25rem;">${totalPortions} suất</div>
+        <div class="kpi-sub">Dữ liệu thực tế tích lũy</div>
       </div>
       <div class="archive-stat-box">
-        <div class="kpi-label">Tổng doanh thu lưu kho</div>
-        <div class="kpi-value" style="font-size:1.28rem; color:var(--orange-600);">${formatVND(totalRevenue)}</div>
-        <div class="kpi-sub">Đã đối soát cuối ngày</div>
+        <div class="kpi-label">Doanh thu lưu kho</div>
+        <div class="kpi-value" style="font-size:1.25rem; color:var(--orange-600);">${formatVND(totalRevenue)}</div>
+        <div class="kpi-sub">Đã chốt tự động theo ngày</div>
       </div>
       <div class="archive-stat-box">
         <div class="kpi-label">Món bán chạy nhất</div>
-        <div style="font-weight:800; font-size:0.86rem; color:var(--green-900); margin-top:0.2rem;">🏆 ${topDishText}</div>
-        <div style="font-size:0.73rem; color:var(--text-secondary); margin-top:0.2rem;">📍 Đông nhất: ${topHubText}</div>
+        <div style="font-weight:800; font-size:0.84rem; color:var(--green-900); margin-top:0.2rem;">🏆 ${topDishText}</div>
+        <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:0.2rem;">📍 Đông nhất: ${topHubText}</div>
       </div>
     `;
   }
 
-  // Nhóm tổng kết theo từng ngày trong Kho Lịch Sử
   if (breakdownEl) {
     const byDate = {};
     allArchived.forEach(o => {
@@ -2444,24 +1811,22 @@ function renderAdminArchiveTab() {
     });
     const datesSorted = Object.keys(byDate).sort((a, b) => b.localeCompare(a));
 
-    breakdownEl.innerHTML = datesSorted.length === 0
-      ? ''
-      : `
-        <div style="font-size:0.79rem; font-weight:700; color:var(--text-secondary); margin-bottom:0.45rem;">
-          📆 Bấm chọn nhanh từng ngày đã lưu kho:
-        </div>
-        <div class="archive-day-chips">
-          ${datesSorted.map(d => `
-            <button type="button" class="archive-day-chip" onclick="filterArchiveToSingleDay('${d}')">
-              <strong>📅 ${formatDateVN(d)}</strong> • ${byDate[d].orders} đơn (${byDate[d].portions} suất) • <span style="color:var(--orange-700); font-weight:700;">${formatVND(byDate[d].rev)}</span>
-            </button>
-          `).join('')}
-        </div>
-      `;
+    breakdownEl.innerHTML = datesSorted.length === 0 ? '' : `
+      <div style="font-size:0.78rem; font-weight:700; color:var(--text-secondary); margin-bottom:0.45rem;">
+        📆 Chọn nhanh từng ngày đã lưu kho:
+      </div>
+      <div class="archive-day-chips">
+        ${datesSorted.map(d => `
+          <button type="button" class="archive-day-chip" onclick="filterArchiveToSingleDay('${d}')">
+            <strong>📅 ${formatDateVN(d)}</strong> • ${byDate[d].orders} đơn (${byDate[d].portions} suất) • <span style="color:var(--orange-700); font-weight:700;">${formatVND(byDate[d].rev)}</span>
+          </button>
+        `).join('')}
+      </div>
+    `;
   }
 
   if (filtered.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:1.5rem;">Không có đơn lưu trữ nào trong khoảng ngày này.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:1.4rem;">Không có đơn lưu trữ nào trong khoảng ngày đã chọn.</td></tr>`;
     return;
   }
 
@@ -2479,7 +1844,6 @@ function renderAdminArchiveTab() {
         <td><span class="badge badge-green">${shift.shortName}</span></td>
         <td><strong>${hub.name}</strong></td>
         <td>${itemsDesc}</td>
-        <td>${getFulfillmentBadgeHtml(order.fulfillmentStatus)}</td>
         <td><strong style="color:var(--orange-600); font-family:var(--font-mono);">${formatVND(total)}</strong></td>
       </tr>
     `;
@@ -2488,10 +1852,7 @@ function renderAdminArchiveTab() {
 
 function exportArchiveCSV() {
   const rows = getFilteredArchivedOrders();
-  if (rows.length === 0) {
-    showToast('Chưa có dữ liệu lịch sử trong khoảng lọc để xuất file!');
-    return;
-  }
+  if (rows.length === 0) return showToast('Chưa có dữ liệu lịch sử để xuất file!');
 
   const headers = ['Ngay_Phuc_Vu', 'Ma_Don', 'Gio_Dat', 'Khach_Hang', 'So_Dien_Thoai', 'Ca_Nhan', 'Dia_Diem_Giao', 'Chi_Tiet_Mon', 'So_Suat', 'Tong_Tien_VND', 'Thanh_Toan'];
   const csvLines = [headers.join(',')];
@@ -2503,7 +1864,7 @@ function exportArchiveCSV() {
     const portions = o.items.reduce((s, i) => s + i.quantity, 0);
     const total = o.items.reduce((s, i) => s + i.price * i.quantity, 0);
 
-    const cols = [
+    csvLines.push([
       formatDateVN(o.serviceDate),
       o.id,
       o.orderTime,
@@ -2515,15 +1876,14 @@ function exportArchiveCSV() {
       portions,
       total,
       `"${o.paymentMethod || ''}"`
-    ];
-    csvLines.push(cols.join(','));
+    ].join(','));
   });
 
   const blob = new Blob(['\uFEFF' + csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `Kho_Lich_Su_Bep_Xanh_${state.simulatedDate}.csv`;
+  link.download = `Kho_Lich_Su_Bep_Xanh_${getNowVN().isoDate}.csv`;
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -2531,44 +1891,31 @@ function exportArchiveCSV() {
   showToast(`Đã xuất file Excel (CSV) gồm ${rows.length} đơn lịch sử!`);
 }
 
-/* ==========================================================================
-   KHỞI TẠO & KHÔI PHỤC DỮ LIỆU MẪU
-   ========================================================================== */
-function handleCustomerShiftChange(newShiftId) {
-  state.selectedShiftId = newShiftId;
-  saveState(true);
-  renderCustomerView();
-}
-
-function handleCustomerHubChange(newHubId) {
-  state.selectedHubId = newHubId;
-  saveState(true);
-  renderCustomerView();
-}
-
 function resetDemoData() {
   localStorage.removeItem(STORAGE_KEY);
   state = buildInitialState();
   cart = [{ dishId: 'DISH_01', quantity: 1 }];
-  hubSearchQueries = {};
-  syncNavbarDateTimeInputs();
   resetDishForm();
   resetShiftForm();
   resetHubForm();
   renderCustomerView();
   renderAdminDashboard();
-  showToast('Đã khôi phục dữ liệu mẫu gốc (Đơn hôm nay + Kho Lịch Sử 2 ngày trước)!');
+  showToast('Đã khôi phục dữ liệu mẫu theo ngày hôm nay (GMT+7)!');
 }
 
+/* ==========================================================================
+   KHỞI ĐỘNG HỆ THỐNG & BỘ ĐẾM THỜI GIAN THỰC 1 GIÂY/LẦN
+   ========================================================================== */
 window.addEventListener('DOMContentLoaded', () => {
   ensureValidSelections();
-  syncNavbarDateTimeInputs();
   updateCloudBadgeUI();
   resetDishForm();
   resetShiftForm();
   resetHubForm();
   renderCustomerView();
   renderAdminDashboard();
+  tickRealTimeClock();
+  setInterval(tickRealTimeClock, 1000);
   if (state.cloudApiUrl) {
     syncFromCloudNow(true);
   }

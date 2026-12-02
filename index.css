@@ -193,45 +193,31 @@ body {
   flex-wrap: wrap;
 }
 
-.clock-pill {
-  display: flex;
+.live-clock-pill {
+  display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-color);
-  padding: 0.28rem 0.45rem 0.28rem 0.65rem;
+  gap: 0.42rem;
+  background: var(--green-50);
+  border: 1px solid var(--green-200);
+  padding: 0.34rem 0.8rem;
   border-radius: var(--radius-full);
-  font-size: 0.74rem;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
-.clock-select {
-  border: none;
-  background: transparent;
   font-family: var(--font-mono);
+  font-size: 0.76rem;
   font-weight: 700;
-  color: var(--green-800);
-  cursor: pointer;
-  font-size: 0.74rem;
-  outline: none;
+  color: var(--green-900);
 }
 
-.next-day-mini-btn {
-  border: none;
-  background: var(--green-800);
-  color: #fff;
-  font-size: 0.7rem;
-  font-weight: 700;
-  padding: 0.22rem 0.55rem;
-  border-radius: var(--radius-full);
-  cursor: pointer;
-  font-family: inherit;
-  transition: var(--transition);
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green-600);
+  box-shadow: 0 0 0 3px rgba(31, 132, 74, 0.22);
 }
 
-.next-day-mini-btn:hover {
-  background: var(--orange-600);
+.live-clock-time {
+  color: var(--orange-600);
+  font-variant-numeric: tabular-nums;
 }
 
 .cart-trigger-btn {
@@ -739,6 +725,122 @@ body {
   font-size: 1.2rem;
   font-weight: 700;
   color: var(--green-900);
+}
+
+.customer-countdown-bar {
+  background: linear-gradient(135deg, var(--green-950), var(--green-800));
+  color: #ffffff;
+  border-radius: var(--radius-sm);
+  padding: 0.72rem 0.9rem;
+  margin-bottom: 0.85rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.countdown-mini-label {
+  font-size: 0.7rem;
+  color: var(--green-200);
+  font-weight: 500;
+}
+
+.countdown-big-digits {
+  font-family: var(--font-mono);
+  font-size: 1.08rem;
+  font-weight: 700;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+  margin-top: 1px;
+}
+
+/* Daily Production & Delivery Plan Cards inside Admin Tab 1 */
+.production-plan-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(390px, 1fr));
+  gap: 1.15rem;
+}
+
+.plan-shift-card {
+  background: var(--bg-surface);
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.plan-shift-card.shift-producing {
+  border-color: var(--orange-500);
+  background: #fffdfb;
+}
+
+.plan-shift-card.shift-done {
+  border-color: var(--green-500);
+  background: #f9fdfb;
+}
+
+.plan-milestones-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.45rem;
+}
+
+.plan-milestone-box {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-xs);
+  padding: 0.45rem 0.55rem;
+  text-align: center;
+}
+
+.plan-milestone-label {
+  font-size: 0.68rem;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.plan-milestone-time {
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--green-900);
+  margin-top: 2px;
+}
+
+.plan-columns-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.plan-subbox {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-xs);
+  padding: 0.65rem 0.75rem;
+}
+
+.plan-subbox-title {
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--green-900);
+  margin-bottom: 0.4rem;
+}
+
+.plan-list-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.77rem;
+  padding: 0.24rem 0;
+  border-bottom: 1px dashed var(--border-color);
+}
+
+.plan-list-item:last-child {
+  border-bottom: none;
 }
 
 .cart-items-list {
