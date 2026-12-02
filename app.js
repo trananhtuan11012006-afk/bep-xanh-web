@@ -405,16 +405,29 @@ function normalizeOrders(ordersList) {
 
 function normalizeShifts(shiftsList) {
   return (shiftsList || DEFAULT_SHIFTS).map(s => {
+    const cutoffMins = s.cutoffHour * 60 + s.cutoffMinute;
+    const deliveryMins = s.deliveryHour * 60 + s.deliveryMinute;
+    const diffMins = deliveryMins >= cutoffMins ? (deliveryMins - cutoffMins) : (1440 - cutoffMins + deliveryMins);
     const endMins = (s.endHour != null)
       ? (s.endHour * 60 + (s.endMinute || 0))
-      : (s.deliveryHour * 60 + s.deliveryMinute + 30);
+      : (deliveryMins + 30);
     return {
       ...s,
+      productionMinutes: Number(s.productionMinutes) > 0 ? Number(s.productionMinutes) : (diffMins || 150),
       endHour: Math.floor((endMins % 1440) / 60),
       endMinute: endMins % 60,
       active: s.active !== false
     };
   });
+}
+
+function formatDurationVN(totalMins) {
+  const m = Math.max(0, Math.round(Number(totalMins) || 0));
+  const hrs = Math.floor(m / 60);
+  const mins = m % 60;
+  if (hrs > 0 && mins > 0) return `${hrs}h ${mins}p`;
+  if (hrs > 0) return `${hrs} giờ`;
+  return `${mins} phút`;
 }
 
 function loadState() {
@@ -782,11 +795,18 @@ function getShiftLivePhase(shift, nowVN = getNowVN()) {
   const endSec = (shift.endHour != null ? shift.endHour : shift.deliveryHour) * 3600
     + (shift.endMinute != null ? shift.endMinute : (shift.deliveryMinute + 30)) * 60;
 
-  // Bắt đầu làm sau chốt sổ 15 phút; xuất hàng sớm hơn giờ giao 15 phút (hoặc theo điểm xa nhất)
-  const cookStartStr = minutesToTimeStr(shift.cutoffHour * 60 + shift.cutoffMinute + 15);
+  // Giờ chốt sổ CHÍNH LÀ Giờ bắt đầu làm
   const cutoffStr = `${pad2(shift.cutoffHour)}:${pad2(shift.cutoffMinute)}`;
+  const cookStartStr = cutoffStr;
   const deliveryStr = `${pad2(shift.deliveryHour)}:${pad2(shift.deliveryMinute)}`;
   const endStr = `${pad2(Math.floor((endSec / 60) % 1440 / 60))}:${pad2(Math.floor((endSec / 60) % 60))}`;
+
+  const cutoffMins = shift.cutoffHour * 60 + shift.cutoffMinute;
+  const deliveryMins = shift.deliveryHour * 60 + shift.deliveryMinute;
+  const productionMinutes = Number(shift.productionMinutes) > 0
+    ? Number(shift.productionMinutes)
+    : Math.max(15, deliveryMins - cutoffMins);
+  const productionDurationLabel = formatDurationVN(productionMinutes);
 
   if (nowVN.totalSeconds < cutoffSec) {
     const remainingSec = cutoffSec - nowVN.totalSeconds;
@@ -794,6 +814,9 @@ function getShiftLivePhase(shift, nowVN = getNowVN()) {
       phase: 'OPEN',
       isOpen: true,
       remainingSec,
+      productionRemainingSec: deliverySec - cutoffSec,
+      productionMinutes,
+      productionDurationLabel,
       label: 'Đang nhận đơn',
       badgeClass: 'badge-green',
       cardClass: '',
@@ -808,7 +831,10 @@ function getShiftLivePhase(shift, nowVN = getNowVN()) {
       phase: 'PRODUCING',
       isOpen: false,
       remainingSec: 0,
-      label: 'Đã chốt sổ • Đang sản xuất',
+      productionRemainingSec: deliverySec - nowVN.totalSeconds,
+      productionMinutes,
+      productionDurationLabel,
+      label: 'Đã chốt sổ • Đang thực hiện',
       badgeClass: 'badge-orange',
       cardClass: 'shift-producing',
       cutoffStr,
@@ -822,6 +848,9 @@ function getShiftLivePhase(shift, nowVN = getNowVN()) {
       phase: 'DELIVERING',
       isOpen: false,
       remainingSec: 0,
+      productionRemainingSec: 0,
+      productionMinutes,
+      productionDurationLabel,
       label: 'Đang giao tới điểm hẹn',
       badgeClass: 'badge-info',
       cardClass: 'shift-producing',
@@ -835,6 +864,9 @@ function getShiftLivePhase(shift, nowVN = getNowVN()) {
     phase: 'DONE',
     isOpen: false,
     remainingSec: 0,
+    productionRemainingSec: 0,
+    productionMinutes,
+    productionDurationLabel,
     label: 'Đã hoàn tất ca',
     badgeClass: 'badge-green',
     cardClass: 'shift-done',
@@ -1354,7 +1386,7 @@ function renderAdminKPIs() {
 }
 
 /* ==========================================================================
-   TAB 1A: KẾ HOẠCH SẢN XUẤT & GIAO HÀNG HÔM NAY (SẢN XUẤT BAO NHIÊU, LÚC NÀO)
+   TAB 1A: TIẾN ĐỘ & MỐC THỜI GIAN CA HÔM NAY (GỌN GÀNG, KHÔNG LẶP THÔNG TIN)
    ========================================================================== */
 function renderDailyProductionPlan() {
   const nowVN = getNowVN();
@@ -1368,61 +1400,15 @@ function renderDailyProductionPlan() {
   grid.innerHTML = state.shifts.map(shift => {
     const live = getShiftLivePhase(shift, nowVN);
     const shiftOrders = todayOrders.filter(o => o.shiftId === shift.id);
+    const pendingOrders = shiftOrders.filter(o => o.deliveryStatus !== 'DELIVERED').length;
+    const totalPortions = shiftOrders.reduce((acc, o) => acc + o.items.reduce((s, i) => s + i.quantity, 0), 0);
 
-    // 1. Tổng hợp số lượng từng món cần sản xuất cho ca này
-    const dishCounts = {};
-    let totalPortions = 0;
-    shiftOrders.forEach(o => {
-      o.items.forEach(i => {
-        dishCounts[i.dishId] = (dishCounts[i.dishId] || 0) + i.quantity;
-        totalPortions += i.quantity;
-      });
-    });
-
-    // 2. Tổng hợp số đơn & số suất theo từng điểm giao kèm giờ xuất xe ước tính
-    const hubCounts = {};
-    shiftOrders.forEach(o => {
-      if (!hubCounts[o.hubId]) hubCounts[o.hubId] = { orders: 0, portions: 0 };
-      hubCounts[o.hubId].orders += 1;
-      o.items.forEach(i => { hubCounts[o.hubId].portions += i.quantity; });
-    });
-
-    const dishListHtml = Object.keys(dishCounts).length === 0
-      ? `<div style="font-size:0.76rem; color:var(--text-muted); padding:0.35rem 0;">Chưa có đơn đặt cho ca này hôm nay.</div>`
-      : Object.entries(dishCounts)
-          .sort((a, b) => b[1] - a[1])
-          .map(([dishId, qty]) => {
-            const d = getDishById(dishId);
-            return `
-              <div class="plan-list-item">
-                <span>${d ? d.name : dishId}</span>
-                <strong style="color:var(--orange-600); font-family:var(--font-mono);">${qty} suất</strong>
-              </div>
-            `;
-          }).join('');
-
-    const deliveryMins = shift.deliveryHour * 60 + shift.deliveryMinute;
-    const hubListHtml = Object.keys(hubCounts).length === 0
-      ? `<div style="font-size:0.76rem; color:var(--text-muted); padding:0.35rem 0;">Chưa phát sinh điểm giao.</div>`
-      : Object.entries(hubCounts)
-          .map(([hubId, info]) => {
-            const h = getHubById(hubId);
-            const departStr = minutesToTimeStr(deliveryMins - (Number(h.travelMinutes) || 12) - 5);
-            return { h, info, departStr };
-          })
-          .sort((a, b) => a.departStr.localeCompare(b.departStr))
-          .map(({ h, info, departStr }) => `
-            <div class="plan-list-item">
-              <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${h.name}">
-                <strong style="font-family:var(--font-mono); color:var(--green-800);">${departStr}</strong> • ${h.name}
-              </span>
-              <strong style="white-space:nowrap; font-family:var(--font-mono);">${info.orders}đ (${info.portions}s)</strong>
-            </div>
-          `).join('');
-
-    const statusExtraText = live.isOpen
-      ? ` (Còn ${formatSecondsHMS(live.remainingSec)})`
-      : '';
+    let statusExtraText = '';
+    if (live.phase === 'OPEN') {
+      statusExtraText = ` (Còn ${formatSecondsHMS(live.remainingSec)})`;
+    } else if (live.phase === 'PRODUCING') {
+      statusExtraText = ` (Còn ${formatSecondsHMS(live.productionRemainingSec)} tới giờ giao)`;
+    }
 
     return `
       <div class="plan-shift-card ${live.cardClass}">
@@ -1430,40 +1416,29 @@ function renderDailyProductionPlan() {
           <div>
             <h4 style="font-size:1.02rem; font-weight:800; color:var(--green-900);">${shift.name}</h4>
             <div style="font-size:0.76rem; color:var(--text-secondary); margin-top:2px;">
-              Tổng cần sản xuất: <strong style="color:var(--orange-600);">${totalPortions} suất</strong> (${shiftOrders.length} đơn)
+              Tổng ca: <strong style="color:var(--orange-600);">${totalPortions} suất</strong> (${shiftOrders.length} đơn • ⏳ ${pendingOrders} chờ giao)
             </div>
           </div>
           <span class="badge ${live.badgeClass}">${live.label}${statusExtraText}</span>
         </div>
 
-        <!-- 4 mốc thời gian cốt lõi: Chốt sổ -> Bắt đầu làm -> Giao hàng -> Xong ca -->
+        <!-- 4 mốc thời gian cốt lõi: Chốt sổ (= Bắt đầu làm) -> Thời gian thực hiện -> Giờ bắt đầu giao -> Xong ca -->
         <div class="plan-milestones-row">
           <div class="plan-milestone-box">
-            <div class="plan-milestone-label">1. Chốt sổ</div>
+            <div class="plan-milestone-label">1. Chốt sổ & Làm từ</div>
             <div class="plan-milestone-time">${live.cutoffStr}</div>
           </div>
           <div class="plan-milestone-box" style="background:var(--orange-50); border-color:var(--orange-200);">
-            <div class="plan-milestone-label" style="color:var(--orange-700);">2. Bắt đầu làm</div>
-            <div class="plan-milestone-time" style="color:var(--orange-600);">${live.cookStartStr}</div>
+            <div class="plan-milestone-label" style="color:var(--orange-700);">2. Thời gian làm</div>
+            <div class="plan-milestone-time" style="color:var(--orange-600);">${live.productionDurationLabel}</div>
           </div>
           <div class="plan-milestone-box" style="background:var(--green-50); border-color:var(--green-200);">
-            <div class="plan-milestone-label" style="color:var(--green-800);">3. Bắt đầu giao</div>
+            <div class="plan-milestone-label" style="color:var(--green-800);">3. Giờ giao hàng</div>
             <div class="plan-milestone-time" style="color:var(--green-700);">${live.deliveryStr}</div>
           </div>
           <div class="plan-milestone-box">
             <div class="plan-milestone-label">4. Xong ca</div>
             <div class="plan-milestone-time">${live.endStr}</div>
-          </div>
-        </div>
-
-        <div class="plan-columns-2">
-          <div class="plan-subbox">
-            <div class="plan-subbox-title">🍳 Số lượng món cần sản xuất</div>
-            ${dishListHtml}
-          </div>
-          <div class="plan-subbox">
-            <div class="plan-subbox-title">📍 Điểm giao & Giờ xuất xe</div>
-            ${hubListHtml}
           </div>
         </div>
       </div>
@@ -1832,6 +1807,7 @@ function renderAdminConfigTab() {
       const cutoffStr = `${pad2(s.cutoffHour)}:${pad2(s.cutoffMinute)}`;
       const deliveryStr = `${pad2(s.deliveryHour)}:${pad2(s.deliveryMinute)}`;
       const endStr = `${pad2(s.endHour ?? s.deliveryHour)}:${pad2(s.endMinute ?? 30)}`;
+      const prodMins = Number(s.productionMinutes) || Math.max(15, (s.deliveryHour * 60 + s.deliveryMinute) - (s.cutoffHour * 60 + s.cutoffMinute));
       const isActive = s.active !== false;
       return `
         <tr>
@@ -1839,8 +1815,14 @@ function renderAdminConfigTab() {
             <strong>${s.name}</strong>
             <div style="font-size:0.73rem; color:var(--text-muted);">Nhãn gọn: ${s.shortName}</div>
           </td>
-          <td style="font-family:var(--font-mono); font-size:0.78rem;">
-            <span style="color:var(--orange-600); font-weight:700;">${cutoffStr}</span> → <strong>${deliveryStr}</strong> → <span style="color:var(--green-800);">${endStr}</span>
+          <td style="font-family:var(--font-mono); font-size:0.77rem;">
+            <div>
+              <span style="color:var(--orange-600); font-weight:700;">Chốt/Làm: ${cutoffStr}</span>
+              • <span class="badge badge-orange" style="font-size:0.68rem;">⏱️ ${formatDurationVN(prodMins)}</span>
+            </div>
+            <div style="margin-top:2px; color:var(--green-800);">
+              Giao: <strong>${deliveryStr}</strong> → Xong: <strong>${endStr}</strong>
+            </div>
           </td>
           <td>
             <button type="button" class="badge ${isActive ? 'badge-green' : 'badge-danger'}" style="border:none; cursor:pointer;" onclick="toggleShiftActive('${s.id}')">
@@ -1888,24 +1870,43 @@ function renderAdminConfigTab() {
   }
 }
 
-function autoSuggestCutoffTime() {
+function syncCutoffFromDeliveryAndDuration() {
   const deliveryEl = document.getElementById('shift-delivery-time');
+  const durationEl = document.getElementById('shift-production-mins');
   const cutoffEl = document.getElementById('shift-cutoff-time');
   const endEl = document.getElementById('shift-end-time');
   if (!deliveryEl || !deliveryEl.value) return;
+
   const delMins = timeToMinutes(deliveryEl.value);
-  if (cutoffEl) cutoffEl.value = minutesToTimeStr(delMins - 150);
-  if (endEl) endEl.value = minutesToTimeStr(delMins + 30);
+  const prodMins = Math.max(15, Number(durationEl ? durationEl.value : 150) || 150);
+  if (cutoffEl) cutoffEl.value = minutesToTimeStr(delMins - prodMins);
+  if (endEl && !state.editingShiftId) endEl.value = minutesToTimeStr(delMins + 30);
+}
+
+function syncDurationFromTimes() {
+  const deliveryEl = document.getElementById('shift-delivery-time');
+  const cutoffEl = document.getElementById('shift-cutoff-time');
+  const durationEl = document.getElementById('shift-production-mins');
+  if (!deliveryEl?.value || !cutoffEl?.value || !durationEl) return;
+
+  const cutMins = timeToMinutes(cutoffEl.value);
+  const delMins = timeToMinutes(deliveryEl.value);
+  const diff = delMins >= cutMins ? (delMins - cutMins) : (1440 - cutMins + delMins);
+  if (diff >= 15) {
+    durationEl.value = diff;
+  }
 }
 
 function startEditShift(shiftId) {
   const s = state.shifts.find(x => x.id === shiftId);
   if (!s) return;
   state.editingShiftId = s.id;
+  const prodMins = Number(s.productionMinutes) || Math.max(15, (s.deliveryHour * 60 + s.deliveryMinute) - (s.cutoffHour * 60 + s.cutoffMinute));
   document.getElementById('shift-form-title').textContent = `✏️ Sửa ca: ${s.shortName}`;
   document.getElementById('shift-name-input').value = s.name;
   document.getElementById('shift-short-input').value = s.shortName;
   document.getElementById('shift-cutoff-time').value = `${pad2(s.cutoffHour)}:${pad2(s.cutoffMinute)}`;
+  document.getElementById('shift-production-mins').value = prodMins;
   document.getElementById('shift-delivery-time').value = `${pad2(s.deliveryHour)}:${pad2(s.deliveryMinute)}`;
   document.getElementById('shift-end-time').value = `${pad2(s.endHour ?? s.deliveryHour)}:${pad2(s.endMinute ?? 30)}`;
   document.getElementById('shift-active-input').checked = s.active !== false;
@@ -1919,6 +1920,7 @@ function resetShiftForm() {
   document.getElementById('shift-name-input').value = '';
   document.getElementById('shift-short-input').value = '';
   document.getElementById('shift-cutoff-time').value = '14:00';
+  document.getElementById('shift-production-mins').value = 150;
   document.getElementById('shift-delivery-time').value = '16:30';
   document.getElementById('shift-end-time').value = '17:00';
   document.getElementById('shift-active-input').checked = true;
@@ -1931,19 +1933,20 @@ function saveShiftForm(event) {
   const [cutoffHour, cutoffMinute] = (document.getElementById('shift-cutoff-time').value || '09:00').split(':').map(Number);
   const [deliveryHour, deliveryMinute] = (document.getElementById('shift-delivery-time').value || '11:30').split(':').map(Number);
   const [endHour, endMinute] = (document.getElementById('shift-end-time').value || '12:00').split(':').map(Number);
+  const productionMinutes = Math.max(15, Number(document.getElementById('shift-production-mins').value) || 150);
   const active = document.getElementById('shift-active-input').checked;
   if (!name) return;
 
   if (state.editingShiftId) {
     const ex = state.shifts.find(s => s.id === state.editingShiftId);
-    if (ex) Object.assign(ex, { name, shortName, cutoffHour, cutoffMinute, deliveryHour, deliveryMinute, endHour, endMinute, active });
-    showToast(`Đã cập nhật "${shortName}"!`);
+    if (ex) Object.assign(ex, { name, shortName, cutoffHour, cutoffMinute, productionMinutes, deliveryHour, deliveryMinute, endHour, endMinute, active });
+    showToast(`Đã cập nhật "${shortName}" (Thời gian làm: ${formatDurationVN(productionMinutes)})!`);
   } else {
     state.shifts.push({
       id: 'SHIFT_' + Date.now().toString().slice(-5),
-      name, shortName, cutoffHour, cutoffMinute, deliveryHour, deliveryMinute, endHour, endMinute, active
+      name, shortName, cutoffHour, cutoffMinute, productionMinutes, deliveryHour, deliveryMinute, endHour, endMinute, active
     });
-    showToast(`Đã thêm ca nhận "${shortName}"!`);
+    showToast(`Đã thêm ca nhận "${shortName}" (Thời gian làm: ${formatDurationVN(productionMinutes)})!`);
   }
 
   ensureValidSelections();

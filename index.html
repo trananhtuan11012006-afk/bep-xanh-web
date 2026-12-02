@@ -301,10 +301,10 @@
             <div class="section-header" style="margin-bottom:0.9rem;">
               <div>
                 <h3 style="font-size:1.12rem; font-weight:800; color:var(--green-900);">
-                  🔥 Kế Hoạch Sản Xuất & Giao Hàng Hôm Nay (<span id="today-plan-date-label"></span>)
+                  🔥 Tiến Độ & Mốc Thời Gian Ca Hôm Nay (<span id="today-plan-date-label"></span>)
                 </h3>
                 <p style="font-size:0.8rem; color:var(--text-secondary);">
-                  Tự động chốt số lượng từng món khi hết giờ đặt của mỗi ca — hiển thị rõ: <strong>cần làm bao nhiêu suất, làm lúc nào, giao lúc nào và xong lúc nào</strong>.
+                  Theo dõi trực quan 4 mốc của mỗi ca: <strong>Chốt sổ (= Bắt đầu làm) → Thời gian thực hiện → Giờ giao hàng → Xong ca</strong>.
                 </p>
               </div>
               <button type="button" class="btn btn-outline btn-sm" onclick="window.print()">🖨️ In lệnh sản xuất hôm nay</button>
@@ -505,22 +505,30 @@
                     </div>
                   </div>
 
-                  <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:0.55rem;">
+                  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:0.6rem;">
                     <div>
-                      <div style="display:flex; justify-content:space-between; align-items:center;">
-                        <label class="form-label" for="shift-cutoff-time">Giờ chốt sổ:</label>
-                        <button type="button" class="link-mini-btn" onclick="autoSuggestCutoffTime()">⚡ -2.5h</button>
-                      </div>
-                      <input id="shift-cutoff-time" type="time" class="form-control" value="14:00" required />
+                      <label class="form-label" for="shift-cutoff-time">1. Giờ chốt sổ (= Bắt đầu làm):</label>
+                      <input id="shift-cutoff-time" type="time" class="form-control" value="14:00" onchange="syncDurationFromTimes()" required />
                     </div>
                     <div>
-                      <label class="form-label" for="shift-delivery-time">Giờ bắt đầu giao:</label>
-                      <input id="shift-delivery-time" type="time" class="form-control" value="16:30" onchange="autoSuggestCutoffTime()" required />
+                      <label class="form-label" for="shift-production-mins">2. ⏱️ Thời gian thực hiện (phút):</label>
+                      <input id="shift-production-mins" type="number" min="15" max="480" step="5" class="form-control" value="150" oninput="syncCutoffFromDeliveryAndDuration()" required />
+                    </div>
+                  </div>
+
+                  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:0.6rem;">
+                    <div>
+                      <label class="form-label" for="shift-delivery-time">3. Giờ bắt đầu giao hàng:</label>
+                      <input id="shift-delivery-time" type="time" class="form-control" value="16:30" onchange="syncCutoffFromDeliveryAndDuration()" required />
                     </div>
                     <div>
-                      <label class="form-label" for="shift-end-time">Giờ xong ca:</label>
+                      <label class="form-label" for="shift-end-time">4. Giờ xong ca:</label>
                       <input id="shift-end-time" type="time" class="form-control" value="17:00" required />
                     </div>
+                  </div>
+
+                  <div style="font-size:0.73rem; color:var(--green-800); background:var(--green-50); padding:0.45rem 0.65rem; border-radius:6px; border:1px solid var(--green-200);">
+                    💡 <strong>Giờ chốt sổ = Giờ bắt đầu làm</strong>. Khi bạn chỉnh <em>Thời gian thực hiện (phút)</em> hoặc <em>Giờ giao</em>, hệ thống sẽ tự động tính lại giờ chốt sổ tương ứng.
                   </div>
 
                   <label style="display:flex; align-items:center; gap:0.45rem; font-size:0.82rem; font-weight:700; cursor:pointer;">
@@ -540,7 +548,7 @@
                   <thead>
                     <tr>
                       <th>Tên Ca Nhận Hàng</th>
-                      <th>Chốt → Giao → Xong</th>
+                      <th>Chốt (= Làm) • Thời Lượng • Giao → Xong</th>
                       <th>Trạng Thái</th>
                       <th>Thao Tác</th>
                     </tr>
