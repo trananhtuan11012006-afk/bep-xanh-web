@@ -91,7 +91,7 @@ function doPost(e) {
         o.hubId,
         itemsText,
         total,
-        o.fulfillmentStatus || 'NEW',
+        o.deliveryStatus === 'DELIVERED' ? 'Đã giao thành công' : 'Chưa giao',
         o.paymentMethod
       ]);
     });

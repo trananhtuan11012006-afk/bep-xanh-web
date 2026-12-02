@@ -1697,3 +1697,32 @@ body {
   font-weight: 800;
   margin-left: 4px;
 }
+
+/* Filter Toolbar & Delivered Row Styling */
+.orders-filter-toolbar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(170px, 1fr));
+  gap: 0.75rem;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 0.85rem;
+  margin-bottom: 1rem;
+}
+
+.data-table tr.order-row-delivered td {
+  background: #f8faf9;
+  opacity: 0.72;
+}
+
+@media (max-width: 960px) {
+  .orders-filter-toolbar {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .orders-filter-toolbar {
+    grid-template-columns: 1fr;
+  }
+}

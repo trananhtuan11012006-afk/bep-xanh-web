@@ -383,18 +383,22 @@ let lastTrackedDateISO = getNowVN().isoDate;
 let lastShiftPhaseSignature = '';
 
 function normalizeOrders(ordersList) {
-  const fallbackDate = getNowVN().isoDate;
+  const todayISO = getNowVN().isoDate;
   return (ordersList || []).map(o => {
     let orderTime = o.orderTime;
     if (!orderTime && o.createdAt) {
       const m = String(o.createdAt).match(/(\d{1,2}:\d{2})/);
       orderTime = m ? m[1] : '08:00';
     }
+    const serviceDate = o.serviceDate || todayISO;
+    const inferredStatus = (o.deliveryStatus === 'DELIVERED' || o.fulfillmentStatus === 'DELIVERED' || serviceDate < todayISO)
+      ? 'DELIVERED'
+      : 'PENDING';
     return {
       ...o,
-      // Ngày phục vụ (serviceDate) được đóng dấu bất biến, không bao giờ tự thay đổi theo ngày mới
-      serviceDate: o.serviceDate || fallbackDate,
-      orderTime: orderTime || '08:00'
+      serviceDate,
+      orderTime: orderTime || '08:00',
+      deliveryStatus: o.deliveryStatus || inferredStatus
     };
   });
 }
@@ -1226,6 +1230,7 @@ async function submitCustomerPreorder(event) {
     shiftId: state.selectedShiftId,
     hubId: state.selectedHubId,
     paymentMethod,
+    deliveryStatus: 'PENDING',
     items: cart.map(item => {
       const dish = getDishById(item.dishId);
       return {
@@ -1467,58 +1472,145 @@ function renderDailyProductionPlan() {
 }
 
 /* ==========================================================================
-   TAB 1B: DANH SÁCH ĐƠN TRONG NGÀY (+ ĐƠN ĐẶT SỚM NGÀY MAI)
+   TAB 1B: DANH SÁCH ĐƠN TRONG NGÀY (LỌC ĐỊA ĐIỂM + XÁC NHẬN ĐÃ GIAO THÀNH CÔNG)
    ========================================================================== */
+function getCurrentlyFilteredAdminOrders() {
+  const scopeSelect = document.getElementById('admin-orders-day-scope');
+  const shiftSelect = document.getElementById('admin-orders-filter-select');
+  const hubSelect = document.getElementById('admin-orders-hub-filter');
+  const statusSelect = document.getElementById('admin-orders-status-filter');
+
+  const scope = scopeSelect ? scopeSelect.value : 'TODAY';
+  const shiftFilter = shiftSelect ? (shiftSelect.value || 'ALL') : (state.adminOrdersFilter || 'ALL');
+  const hubFilter = hubSelect ? (hubSelect.value || 'ALL') : (state.adminOrdersHubFilter || 'ALL');
+  const statusFilter = statusSelect ? (statusSelect.value || 'PENDING') : (state.adminOrdersStatusFilter || 'PENDING');
+
+  const baseOrders = scope === 'UPCOMING' ? getUpcomingOrders() : getTodayOrders();
+  const byShift = shiftFilter === 'ALL' ? baseOrders : baseOrders.filter(o => o.shiftId === shiftFilter);
+  const byHub = hubFilter === 'ALL' ? byShift : byShift.filter(o => o.hubId === hubFilter);
+
+  let finalOrders = byHub;
+  if (statusFilter === 'PENDING') {
+    finalOrders = byHub.filter(o => o.deliveryStatus !== 'DELIVERED');
+  } else if (statusFilter === 'DELIVERED') {
+    finalOrders = byHub.filter(o => o.deliveryStatus === 'DELIVERED');
+  } else {
+    // Chế độ "Tất cả": luôn xếp đơn Chưa giao lên đầu, đơn Đã giao xong xuống dưới để không bị lẫn
+    finalOrders = [...byHub].sort((a, b) => {
+      const aDone = a.deliveryStatus === 'DELIVERED' ? 1 : 0;
+      const bDone = b.deliveryStatus === 'DELIVERED' ? 1 : 0;
+      return aDone - bDone;
+    });
+  }
+
+  return { scope, baseOrders, byShift, byHub, finalOrders, shiftFilter, hubFilter, statusFilter };
+}
+
 function renderAdminOrdersTab() {
   const tbody = document.getElementById('admin-orders-tbody');
   const countEl = document.getElementById('admin-orders-count');
-  const scopeSelect = document.getElementById('admin-orders-day-scope');
-  const filterSelect = document.getElementById('admin-orders-filter-select');
+  const shiftSelect = document.getElementById('admin-orders-filter-select');
+  const hubSelect = document.getElementById('admin-orders-hub-filter');
+  const statusSelect = document.getElementById('admin-orders-status-filter');
+  const bulkBtn = document.getElementById('btn-mark-filtered-delivered');
   if (!tbody) return;
 
+  const scopeSelect = document.getElementById('admin-orders-day-scope');
   const scope = scopeSelect ? scopeSelect.value : 'TODAY';
   const baseOrders = scope === 'UPCOMING' ? getUpcomingOrders() : getTodayOrders();
 
-  if (filterSelect) {
-    const cur = filterSelect.value || state.adminOrdersFilter || 'ALL';
-    filterSelect.innerHTML = [
-      `<option value="ALL" ${cur === 'ALL' ? 'selected' : ''}>Tất cả các ca (${baseOrders.length} đơn)</option>`,
+  // 1. Nạp danh sách Ca nhận
+  if (shiftSelect) {
+    const curShift = shiftSelect.value || state.adminOrdersFilter || 'ALL';
+    shiftSelect.innerHTML = [
+      `<option value="ALL" ${curShift === 'ALL' ? 'selected' : ''}>Tất cả các ca (${baseOrders.length} đơn)</option>`,
       ...state.shifts.map(s => {
         const cnt = baseOrders.filter(o => o.shiftId === s.id).length;
-        return `<option value="${s.id}" ${cur === s.id ? 'selected' : ''}>${s.shortName} (${cnt} đơn)</option>`;
+        return `<option value="${s.id}" ${curShift === s.id ? 'selected' : ''}>${s.shortName} (${cnt} đơn)</option>`;
       })
     ].join('');
-    state.adminOrdersFilter = filterSelect.value;
+    state.adminOrdersFilter = shiftSelect.value;
   }
 
-  const filtered = state.adminOrdersFilter === 'ALL'
+  const byShift = state.adminOrdersFilter === 'ALL'
     ? baseOrders
     : baseOrders.filter(o => o.shiftId === state.adminOrdersFilter);
 
-  if (countEl) {
-    countEl.textContent = scope === 'UPCOMING'
-      ? `${filtered.length} đơn đặt trước ngày tới`
-      : `${filtered.length} đơn hôm nay (${formatShortDateVN(getNowVN().isoDate)})`;
+  // 2. Nạp danh sách Địa điểm nhận hàng (kèm số đơn chưa giao / tổng đơn tại điểm đó)
+  if (hubSelect) {
+    const curHub = hubSelect.value || state.adminOrdersHubFilter || 'ALL';
+    hubSelect.innerHTML = [
+      `<option value="ALL" ${curHub === 'ALL' ? 'selected' : ''}>Tất cả địa điểm (${byShift.length} đơn)</option>`,
+      ...state.hubs.map(h => {
+        const atHub = byShift.filter(o => o.hubId === h.id);
+        const pendingAtHub = atHub.filter(o => o.deliveryStatus !== 'DELIVERED').length;
+        return `<option value="${h.id}" ${curHub === h.id ? 'selected' : ''}>📍 ${h.name} (${pendingAtHub} chờ / ${atHub.length} đơn)</option>`;
+      })
+    ].join('');
+    state.adminOrdersHubFilter = hubSelect.value;
   }
 
-  if (filtered.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:1.4rem;">
-      ${scope === 'UPCOMING'
-        ? 'Chưa có đơn nào khách đặt sớm cho ngày mai.'
-        : `Hôm nay (${formatDateVN(getNowVN().isoDate)}) chưa có đơn nào trong mục lọc này.`}
+  // 3. Lưu lại lựa chọn Trạng thái giao hàng
+  if (statusSelect) {
+    if (!statusSelect.dataset.initialized) {
+      statusSelect.value = state.adminOrdersStatusFilter || 'PENDING';
+      statusSelect.dataset.initialized = '1';
+    }
+    state.adminOrdersStatusFilter = statusSelect.value;
+  }
+
+  const { byHub, finalOrders } = getCurrentlyFilteredAdminOrders();
+  const pendingInGroup = byHub.filter(o => o.deliveryStatus !== 'DELIVERED').length;
+  const deliveredInGroup = byHub.filter(o => o.deliveryStatus === 'DELIVERED').length;
+
+  if (countEl) {
+    countEl.textContent = `Hiển thị ${finalOrders.length} đơn • (⏳ ${pendingInGroup} chưa giao / ✅ ${deliveredInGroup} đã giao)`;
+  }
+
+  if (bulkBtn) {
+    const pendingVisible = finalOrders.filter(o => o.deliveryStatus !== 'DELIVERED').length;
+    if (pendingVisible > 0) {
+      bulkBtn.classList.remove('hidden');
+      bulkBtn.textContent = `✅ Xác nhận đã giao hết (${pendingVisible} đơn)`;
+    } else {
+      bulkBtn.classList.add('hidden');
+    }
+  }
+
+  if (finalOrders.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:1.45rem;">
+      ${state.adminOrdersStatusFilter === 'PENDING' && deliveredInGroup > 0
+        ? `🎉 Tuyệt vời! Toàn bộ <strong>${deliveredInGroup} đơn</strong> trong mục lọc này đều đã được xác nhận giao thành công! (Đổi bộ lọc sang "✅ Đã giao thành công" nếu muốn xem lại).`
+        : 'Không có đơn hàng nào khớp với bộ lọc Ngày / Ca / Địa điểm đang chọn.'}
     </td></tr>`;
     return;
   }
 
-  tbody.innerHTML = filtered.map(order => {
+  tbody.innerHTML = finalOrders.map(order => {
     const shift = getShiftById(order.shiftId);
     const hub = getHubById(order.hubId);
     const itemsDesc = order.items.map(i => `${getDishById(i.dishId)?.name || 'Món'} (x${i.quantity})`).join(', ');
     const total = order.items.reduce((sum, i) => sum + i.price * i.quantity, 0);
-    const isNewRow = newlyArrivedOrderIds.has(order.id);
+    const isDelivered = order.deliveryStatus === 'DELIVERED';
+    const isNewRow = !isDelivered && newlyArrivedOrderIds.has(order.id);
+
+    const rowClass = isDelivered ? 'order-row-delivered' : (isNewRow ? 'order-row-new' : '');
+
+    const actionHtml = isDelivered
+      ? `
+        <div style="display:flex; align-items:center; gap:0.35rem; flex-wrap:wrap;">
+          <span class="badge badge-green">✅ Đã giao xong</span>
+          <button type="button" class="btn btn-outline btn-xs" title="Đưa lại về trạng thái Chưa giao" onclick="toggleOrderDeliveryStatus('${order.id}', 'PENDING')">↩️</button>
+        </div>
+      `
+      : `
+        <button type="button" class="btn btn-primary btn-sm" onclick="toggleOrderDeliveryStatus('${order.id}', 'DELIVERED')">
+          ✅ Xác nhận đã giao
+        </button>
+      `;
 
     return `
-      <tr class="${isNewRow ? 'order-row-new' : ''}">
+      <tr class="${rowClass}">
         <td>
           <strong>${order.id}</strong>${isNewRow ? '<span class="badge-new-pulse">MỚI</span>' : ''}
           <div style="font-size:0.73rem; color:var(--text-muted); font-family:var(--font-mono);">Đặt lúc ${order.orderTime}</div>
@@ -1540,9 +1632,51 @@ function renderAdminOrdersTab() {
           <strong style="color:var(--orange-600); font-family:var(--font-mono);">${formatVND(total)}</strong>
           <div style="font-size:0.71rem; color:var(--text-muted);">${order.paymentMethod}</div>
         </td>
+        <td>${actionHtml}</td>
       </tr>
     `;
   }).join('');
+}
+
+function toggleOrderDeliveryStatus(orderId, newStatus) {
+  const order = state.orders.find(o => o.id === orderId);
+  if (!order) return;
+  order.deliveryStatus = newStatus;
+
+  if (newStatus === 'DELIVERED') {
+    newlyArrivedOrderIds.delete(orderId);
+    unreadNewOrders = unreadNewOrders.filter(o => o.id !== orderId);
+    renderNewOrderNotifications();
+  }
+
+  saveState();
+  renderAdminKPIs();
+  renderDailyProductionPlan();
+  renderAdminOrdersTab();
+  showToast(
+    newStatus === 'DELIVERED'
+      ? `✅ Đã xác nhận giao thành công đơn #${order.id} (${order.customerName})!`
+      : `↩️ Đã chuyển đơn #${order.id} về trạng thái Chưa giao.`
+  );
+}
+
+function markAllFilteredOrdersDelivered() {
+  const { finalOrders } = getCurrentlyFilteredAdminOrders();
+  const pendingList = finalOrders.filter(o => o.deliveryStatus !== 'DELIVERED');
+  if (pendingList.length === 0) return;
+
+  pendingList.forEach(o => {
+    o.deliveryStatus = 'DELIVERED';
+    newlyArrivedOrderIds.delete(o.id);
+    unreadNewOrders = unreadNewOrders.filter(u => u.id !== o.id);
+  });
+
+  saveState();
+  renderNewOrderNotifications();
+  renderAdminKPIs();
+  renderDailyProductionPlan();
+  renderAdminOrdersTab();
+  showToast(`✅ Đã xác nhận giao thành công toàn bộ ${pendingList.length} đơn đang lọc!`);
 }
 
 /* ==========================================================================

@@ -313,24 +313,49 @@
             <div id="daily-production-plan-grid" class="production-plan-grid"></div>
           </div>
 
-          <!-- Phần B: Danh sách chi tiết các đơn trong ngày hôm nay (+ Đơn đặt sớm cho ngày mai) -->
+          <!-- Phần B: Danh sách chi tiết các đơn trong ngày hôm nay (+ Bộ lọc Địa điểm & Xác nhận đã giao) -->
           <div class="admin-panel-card">
-            <div class="section-header" style="margin-bottom:0.9rem;">
+            <div class="section-header" style="margin-bottom:0.85rem;">
               <div>
                 <h3 style="font-size:1.08rem; font-weight:800; color:var(--green-900);">
                   📋 Chi Tiết Đơn Đặt Hàng Trong Ngày
                 </h3>
                 <p style="font-size:0.79rem; color:var(--text-secondary);">
-                  Chỉ hiển thị các đơn có ngày phục vụ đúng hôm nay (hoặc chuyển bộ lọc để xem đơn khách đặt sớm cho ngày mai).
+                  Lọc theo <strong>Ngày • Ca nhận • Địa điểm nhận hàng</strong> và bấm <strong>Xác nhận đã giao</strong> để tách đơn đã hoàn tất khỏi các đơn mới đổ về.
                 </p>
               </div>
-              <div style="display:flex; align-items:center; gap:0.55rem; flex-wrap:wrap;">
+              <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
                 <span id="admin-orders-count" class="badge badge-green">0 đơn</span>
-                <select id="admin-orders-day-scope" class="form-control" style="width:auto;" onchange="renderAdminOrdersTab()">
+                <button id="btn-mark-filtered-delivered" type="button" class="btn btn-primary btn-sm hidden" onclick="markAllFilteredOrdersDelivered()">
+                  ✅ Xác nhận đã giao hết nhóm này
+                </button>
+              </div>
+            </div>
+
+            <!-- Thanh 4 Bộ lọc kết hợp: Ngày + Ca nhận + Địa điểm nhận hàng + Trạng thái giao -->
+            <div class="orders-filter-toolbar">
+              <div>
+                <label class="form-label" for="admin-orders-day-scope">Ngày phục vụ</label>
+                <select id="admin-orders-day-scope" class="form-control" onchange="renderAdminOrdersTab()">
                   <option value="TODAY">Chỉ đơn Hôm nay</option>
                   <option value="UPCOMING">Đơn đặt sớm cho Ngày mai / Tới</option>
                 </select>
-                <select id="admin-orders-filter-select" class="form-control" style="width:auto; min-width:190px;" onchange="renderAdminOrdersTab()"></select>
+              </div>
+              <div>
+                <label class="form-label" for="admin-orders-filter-select">Khung giờ (Ca nhận)</label>
+                <select id="admin-orders-filter-select" class="form-control" onchange="renderAdminOrdersTab()"></select>
+              </div>
+              <div>
+                <label class="form-label" for="admin-orders-hub-filter">Địa điểm nhận hàng</label>
+                <select id="admin-orders-hub-filter" class="form-control" onchange="renderAdminOrdersTab()"></select>
+              </div>
+              <div>
+                <label class="form-label" for="admin-orders-status-filter">Trạng thái giao hàng</label>
+                <select id="admin-orders-status-filter" class="form-control" onchange="renderAdminOrdersTab()">
+                  <option value="PENDING">⏳ Chưa giao (Đang chờ & Đơn mới)</option>
+                  <option value="DELIVERED">✅ Đã giao thành công</option>
+                  <option value="ALL">📋 Tất cả (Chưa giao ở trên)</option>
+                </select>
               </div>
             </div>
 
@@ -344,6 +369,7 @@
                     <th>Địa Điểm Giao</th>
                     <th>Chi Tiết Món Đặt</th>
                     <th>Tổng Tiền</th>
+                    <th>Xác Nhận Giao Hàng</th>
                   </tr>
                 </thead>
                 <tbody id="admin-orders-tbody"></tbody>
