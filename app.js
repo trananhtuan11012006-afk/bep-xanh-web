@@ -441,6 +441,120 @@ function loadState() {
   return defaults;
 }
 
+let isCloudSyncing = false;
+let isCloudHydrated = false;
+let knownOrderIds = new Set(state.orders.map(o => o.id));
+let unreadNewOrders = [];
+let newlyArrivedOrderIds = new Set();
+let soundEnabled = true;
+const BASE_PAGE_TITLE = 'Bếp Xanh — Cơm Nóng Đặt Trước | Giao Nhanh Cổng Trường Đại Học';
+
+function playNewOrderChime() {
+  if (!soundEnabled) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    [880, 1174.66].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.16);
+      gain.gain.setValueAtTime(0.001, now + i * 0.16);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + i * 0.16 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.16 + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.16);
+      osc.stop(now + i * 0.16 + 0.38);
+    });
+  } catch (e) {
+    // Trình duyệt chưa có tương tác âm thanh
+  }
+}
+
+function toggleNotificationSound() {
+  soundEnabled = !soundEnabled;
+  const btn = document.getElementById('btn-toggle-sound');
+  if (btn) {
+    btn.textContent = soundEnabled ? '🔊 Chuông báo: Bật' : '🔇 Chuông báo: Tắt';
+  }
+  if (soundEnabled) playNewOrderChime();
+  showToast(soundEnabled ? 'Đã bật âm thanh chuông báo khi có đơn mới!' : 'Đã tắt âm thanh chuông báo.');
+}
+
+function renderNewOrderNotifications() {
+  const navBadge = document.getElementById('nav-admin-unread-badge');
+  const alertBox = document.getElementById('admin-new-orders-alert');
+  const alertCount = document.getElementById('alert-unread-count');
+  const alertList = document.getElementById('admin-new-orders-alert-list');
+  const count = unreadNewOrders.length;
+
+  document.title = count > 0 ? `(${count} đơn mới!) ${BASE_PAGE_TITLE}` : BASE_PAGE_TITLE;
+
+  if (navBadge) {
+    navBadge.textContent = count;
+    navBadge.classList.toggle('hidden', count === 0);
+  }
+
+  if (!alertBox || !alertList) return;
+  if (count === 0) {
+    alertBox.classList.add('hidden');
+    return;
+  }
+
+  alertBox.classList.remove('hidden');
+  if (alertCount) alertCount.textContent = count;
+
+  alertList.innerHTML = unreadNewOrders.slice(0, 6).map(o => {
+    const shift = getShiftById(o.shiftId);
+    const hub = getHubById(o.hubId);
+    const totalPortions = (o.items || []).reduce((s, i) => s + i.quantity, 0);
+    const totalMoney = (o.items || []).reduce((s, i) => s + i.quantity * i.price, 0);
+    return `
+      <div class="new-order-alert-item">
+        <div>
+          <strong style="color:var(--orange-700); font-family:var(--font-mono);">#${o.id}</strong>
+          • <strong>${o.customerName}</strong> (📞 ${o.customerPhone})
+          <div style="font-size:0.74rem; color:var(--text-secondary); margin-top:2px;">
+            ${formatDateVN(o.serviceDate)} • ${shift.shortName} • 📍 ${hub.name}
+          </div>
+        </div>
+        <div style="text-align:right; font-family:var(--font-mono);">
+          <strong>${totalPortions} suất</strong> • <strong style="color:var(--orange-600);">${formatVND(totalMoney)}</strong>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function acknowledgeNewOrders() {
+  unreadNewOrders = [];
+  newlyArrivedOrderIds.clear();
+  renderNewOrderNotifications();
+  renderAdminOrdersTab();
+  showToast('Đã xác nhận toàn bộ thông báo đơn hàng mới!');
+}
+
+function jumpToTodayOrdersAndAck() {
+  switchAppMode('ADMIN');
+  switchAdminTab('TAB_ORDERS');
+  const scopeSelect = document.getElementById('admin-orders-day-scope');
+  if (scopeSelect) scopeSelect.value = 'TODAY';
+  renderAdminOrdersTab();
+  const tbody = document.getElementById('admin-orders-tbody');
+  if (tbody) tbody.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  unreadNewOrders = [];
+  renderNewOrderNotifications();
+}
+
+function updateRealtimeSyncStatusUI(statusText) {
+  const el = document.getElementById('realtime-sync-status');
+  if (el) el.textContent = statusText;
+}
+
 function saveState(skipCloudPush = false) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -473,32 +587,96 @@ async function pushStateToCloud() {
   }
 }
 
-async function syncFromCloudNow(silent = false) {
+function buildCacheBustedUrl(baseUrl) {
+  const sep = baseUrl.includes('?') ? '&' : '?';
+  return `${baseUrl}${sep}_t=${Date.now()}`;
+}
+
+async function syncFromCloudNow(silent = false, isAutoPoll = false) {
   if (!state.cloudApiUrl) {
     if (!silent) showToast('Vui lòng dán link Google Sheets Web App URL vào ô Kết nối Cloud!');
     return;
   }
+  if (isCloudSyncing) return;
+  isCloudSyncing = true;
+
   try {
-    const res = await fetch(state.cloudApiUrl);
+    const res = await fetch(buildCacheBustedUrl(state.cloudApiUrl), { cache: 'no-store' });
     const json = await res.json();
+    const nowTime = getNowVN().timeStr;
+
     if (json && json.status === 'OK' && json.data) {
+      const incomingOrders = Array.isArray(json.data.orders) ? normalizeOrders(json.data.orders) : null;
+      const arrivedOrders = [];
+
+      if (incomingOrders) {
+        if (isCloudHydrated) {
+          incomingOrders.forEach(o => {
+            if (!knownOrderIds.has(o.id)) {
+              arrivedOrders.push(o);
+              newlyArrivedOrderIds.add(o.id);
+            }
+          });
+        }
+        state.orders = incomingOrders;
+        knownOrderIds = new Set(state.orders.map(o => o.id));
+      }
+
       if (Array.isArray(json.data.dishes) && json.data.dishes.length > 0) state.dishes = json.data.dishes;
-      if (Array.isArray(json.data.orders)) state.orders = normalizeOrders(json.data.orders);
       if (Array.isArray(json.data.shifts) && json.data.shifts.length > 0) state.shifts = normalizeShifts(json.data.shifts);
       if (Array.isArray(json.data.hubs) && json.data.hubs.length > 0) {
         state.hubs = json.data.hubs.map(h => ({ travelMinutes: 12, ...h }));
       }
+
+      isCloudHydrated = true;
       ensureValidSelections();
       saveState(true);
-      renderCustomerView();
-      renderAdminDashboard();
+
+      // Cập nhật giao diện mượt mà (không reset form đang nhập dở của Quản lý khi auto-poll)
+      if (isAutoPoll) {
+        renderAdminKPIs();
+        renderDailyProductionPlan();
+        renderAdminOrdersTab();
+        renderAdminArchiveTab();
+        // Nếu đang ở giao diện khách thì chỉ cập nhật thực đơn/ca nếu không làm mất giỏ
+        const customerVisible = !document.getElementById('view-customer')?.classList.contains('hidden');
+        if (customerVisible) {
+          renderOrderPickupControls();
+          renderMenuGrid();
+        }
+      } else {
+        renderCustomerView();
+        renderAdminDashboard();
+      }
+
+      // KÍCH HOẠT THÔNG BÁO NGAY LẬP TỨC KHI CÓ ĐƠN MỚI TỪ THIẾT BỊ KHÁC
+      if (arrivedOrders.length > 0) {
+        unreadNewOrders = [...arrivedOrders, ...unreadNewOrders];
+        renderNewOrderNotifications();
+        playNewOrderChime();
+
+        const first = arrivedOrders[0];
+        const qty = (first.items || []).reduce((s, i) => s + i.quantity, 0);
+        if (arrivedOrders.length === 1) {
+          showToast(`🔔 ĐƠN HÀNG MỚI #${first.id} từ ${first.customerName} (${qty} suất) vừa gửi về!`);
+        } else {
+          showToast(`🔔 CÓ ${arrivedOrders.length} ĐƠN HÀNG MỚI vừa gửi về mục Đơn trong ngày!`);
+        }
+      }
+
+      updateRealtimeSyncStatusUI(`⚡ Tự động cập nhật mỗi 5s • Vừa kiểm tra: ${nowTime}`);
       if (!silent) showToast('Đã đồng bộ dữ liệu mới nhất từ Google Sheets Cloud!');
     } else if (json && json.status === 'EMPTY') {
+      isCloudHydrated = true;
       await pushStateToCloud();
+      updateRealtimeSyncStatusUI(`⚡ Tự động cập nhật mỗi 5s • Khởi tạo lúc ${nowTime}`);
       if (!silent) showToast('Đã khởi tạo dữ liệu lên Google Sheets thành công!');
     }
   } catch (err) {
+    updateRealtimeSyncStatusUI('⚠️ Đang thử kết nối lại Cloud...');
     if (!silent) showToast('Không thể kết nối Cloud URL. Kiểm tra lại quyền "Anyone" trên Apps Script.');
+  } finally {
+    isCloudSyncing = false;
   }
 }
 
@@ -507,6 +685,7 @@ function saveCloudApiUrl() {
   if (!input) return;
   const url = input.value.trim();
   state.cloudApiUrl = url;
+  isCloudHydrated = false;
   saveState(true);
   updateCloudBadgeUI();
   if (url) {
@@ -1011,7 +1190,7 @@ function renderCartSidebar() {
   }
 }
 
-function submitCustomerPreorder(event) {
+async function submitCustomerPreorder(event) {
   event.preventDefault();
   const shiftStatus = checkCustomerShiftStatus(state.selectedShiftId, state.customerDateMode);
   if (!shiftStatus.isOpen) {
@@ -1021,6 +1200,12 @@ function submitCustomerPreorder(event) {
   if (cart.length === 0) {
     showToast('Vui lòng chọn ít nhất 1 món!');
     return;
+  }
+
+  const submitBtn = document.getElementById('btn-submit-preorder');
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = '⏳ Đang gửi đơn về Bếp Xanh...';
   }
 
   const nowVN = getNowVN();
@@ -1051,8 +1236,30 @@ function submitCustomerPreorder(event) {
     })
   };
 
-  state.orders.unshift(newOrder);
-  saveState();
+  // Kéo & gộp đơn mới nhất từ Cloud trước khi đẩy lên để nhiều thiết bị đặt cùng lúc không bao giờ ghi đè mất đơn nhau
+  if (state.cloudApiUrl) {
+    try {
+      const res = await fetch(buildCacheBustedUrl(state.cloudApiUrl), { cache: 'no-store' });
+      const json = await res.json();
+      if (json && json.status === 'OK' && json.data && Array.isArray(json.data.orders)) {
+        const cloudOrders = normalizeOrders(json.data.orders);
+        const existingIds = new Set(cloudOrders.map(o => o.id));
+        state.orders = existingIds.has(newOrder.id) ? cloudOrders : [newOrder, ...cloudOrders];
+      } else {
+        state.orders.unshift(newOrder);
+      }
+    } catch (e) {
+      state.orders.unshift(newOrder);
+    }
+  } else {
+    state.orders.unshift(newOrder);
+  }
+
+  knownOrderIds.add(newOrder.id);
+  saveState(true);
+  if (state.cloudApiUrl) {
+    await pushStateToCloud();
+  }
 
   const shift = getShiftById(newOrder.shiftId);
   const hub = getHubById(newOrder.hubId);
@@ -1069,7 +1276,8 @@ function submitCustomerPreorder(event) {
 
   cart = [];
   renderCustomerView();
-  showToast(`Đặt món thành công! Mã đơn #${newOrder.id} cho ngày ${formatShortDateVN(serviceDate)}`);
+  renderAdminDashboard();
+  showToast(`Đặt món thành công! Mã đơn #${newOrder.id} đã gửi ngay về Bếp Xanh.`);
 }
 
 /* ==========================================================================
@@ -1307,11 +1515,12 @@ function renderAdminOrdersTab() {
     const hub = getHubById(order.hubId);
     const itemsDesc = order.items.map(i => `${getDishById(i.dishId)?.name || 'Món'} (x${i.quantity})`).join(', ');
     const total = order.items.reduce((sum, i) => sum + i.price * i.quantity, 0);
+    const isNewRow = newlyArrivedOrderIds.has(order.id);
 
     return `
-      <tr>
+      <tr class="${isNewRow ? 'order-row-new' : ''}">
         <td>
-          <strong>${order.id}</strong>
+          <strong>${order.id}</strong>${isNewRow ? '<span class="badge-new-pulse">MỚI</span>' : ''}
           <div style="font-size:0.73rem; color:var(--text-muted); font-family:var(--font-mono);">Đặt lúc ${order.orderTime}</div>
         </td>
         <td>
@@ -1914,9 +2123,53 @@ window.addEventListener('DOMContentLoaded', () => {
   resetHubForm();
   renderCustomerView();
   renderAdminDashboard();
+  renderNewOrderNotifications();
   tickRealTimeClock();
   setInterval(tickRealTimeClock, 1000);
+
   if (state.cloudApiUrl) {
-    syncFromCloudNow(true);
+    syncFromCloudNow(true, false);
   }
+
+  // Tự động kiểm tra đơn hàng mới từ các thiết bị khác mỗi 5 giây (không cần tải lại trang)
+  setInterval(() => {
+    if (state.cloudApiUrl && !document.hidden) {
+      syncFromCloudNow(true, true);
+    }
+  }, 5000);
+
+  // Đồng bộ ngay lập tức khi Quản lý quay lại tab trình duyệt
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && state.cloudApiUrl) {
+      syncFromCloudNow(true, true);
+    }
+  });
+
+  // Đồng bộ tức thì nếu mở 2 tab trên cùng 1 máy (1 tab đặt hàng, 1 tab quản lý)
+  window.addEventListener('storage', (e) => {
+    if (e.key === STORAGE_KEY && e.newValue) {
+      try {
+        const updated = JSON.parse(e.newValue);
+        if (Array.isArray(updated.orders)) {
+          const incoming = normalizeOrders(updated.orders);
+          const arrived = incoming.filter(o => !knownOrderIds.has(o.id));
+          state.orders = incoming;
+          knownOrderIds = new Set(state.orders.map(o => o.id));
+          renderAdminKPIs();
+          renderDailyProductionPlan();
+          renderAdminOrdersTab();
+          renderAdminArchiveTab();
+          if (arrived.length > 0) {
+            arrived.forEach(o => newlyArrivedOrderIds.add(o.id));
+            unreadNewOrders = [...arrived, ...unreadNewOrders];
+            renderNewOrderNotifications();
+            playNewOrderChime();
+            showToast(`🔔 ĐƠN HÀNG MỚI #${arrived[0].id} từ ${arrived[0].customerName} vừa gửi về!`);
+          }
+        }
+      } catch (err) {
+        // ignore parse error
+      }
+    }
+  });
 });

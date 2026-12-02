@@ -1591,3 +1591,109 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==========================================================================
+   REAL-TIME ORDER NOTIFICATION & AUTO-SYNC STYLES
+   ========================================================================== */
+.nav-unread-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 9999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 800;
+  animation: pulseBadge 1.5s infinite;
+}
+
+@keyframes pulseBadge {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45); }
+  50% { transform: scale(1.08); box-shadow: 0 0 0 6px rgba(220, 38, 38, 0); }
+}
+
+.new-orders-alert-box {
+  background: var(--orange-50);
+  border: 2px solid var(--orange-500);
+  border-radius: var(--radius-md);
+  padding: 1rem 1.2rem;
+  margin-bottom: 1.15rem;
+  box-shadow: 0 10px 25px -8px rgba(217, 83, 30, 0.25);
+  animation: slideIn 0.25s ease-out;
+}
+
+.new-orders-alert-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 0.7rem;
+}
+
+.alert-bell-icon {
+  font-size: 1.55rem;
+  display: inline-block;
+  animation: ringBell 1.2s ease-in-out infinite;
+}
+
+@keyframes ringBell {
+  0%, 100% { transform: rotate(0deg); }
+  20% { transform: rotate(14deg); }
+  40% { transform: rotate(-12deg); }
+  60% { transform: rotate(8deg); }
+  80% { transform: rotate(-6deg); }
+}
+
+.new-orders-alert-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.new-order-alert-item {
+  background: #ffffff;
+  border: 1px solid var(--orange-200);
+  border-left: 4px solid var(--orange-600);
+  border-radius: var(--radius-xs);
+  padding: 0.55rem 0.8rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.81rem;
+}
+
+.realtime-sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  background: #ffffff;
+  border: 1px solid var(--green-200);
+  color: var(--green-800);
+  padding: 0.18rem 0.6rem;
+  border-radius: 9999px;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.data-table tr.order-row-new td {
+  background: #fff7ed;
+  border-bottom-color: var(--orange-200);
+}
+
+.badge-new-pulse {
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 0.66rem;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-weight: 800;
+  margin-left: 4px;
+}

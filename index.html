@@ -30,6 +30,7 @@
         </button>
         <button id="mode-btn-admin" class="mode-btn" onclick="switchAppMode('ADMIN')">
           📊 Quản lý Bếp
+          <span id="nav-admin-unread-badge" class="nav-unread-badge hidden">0</span>
         </button>
       </nav>
 
@@ -196,8 +197,11 @@
             </p>
           </div>
           <div style="display:flex; align-items:center; gap:0.55rem; flex-wrap:wrap;">
+            <button id="btn-toggle-sound" type="button" class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.12); color:#fff; border-color:rgba(255,255,255,0.35);" onclick="toggleNotificationSound()">
+              🔊 Chuông báo: Bật
+            </button>
             <button class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.12); color:#fff; border-color:rgba(255,255,255,0.35);" onclick="syncFromCloudNow()">
-              ☁️ Đồng bộ Cloud
+              ☁️ Đồng bộ ngay
             </button>
             <button class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.12); color:#fff; border-color:rgba(255,255,255,0.35);" onclick="resetDemoData()">
               🔄 Khôi phục mẫu
@@ -208,16 +212,39 @@
           </div>
         </div>
 
-        <!-- Khung Kết nối Cloud Database -->
+        <!-- Mục Thông Báo Đơn Hàng Mới Trực Tiếp (Tự động hiện ngay khi thiết bị khác đặt hàng) -->
+        <div id="admin-new-orders-alert" class="new-orders-alert-box hidden">
+          <div class="new-orders-alert-header">
+            <div style="display:flex; align-items:center; gap:0.55rem; flex-wrap:wrap;">
+              <span class="alert-bell-icon">🔔</span>
+              <div>
+                <div style="font-weight:800; font-size:0.95rem; color:var(--orange-700);">
+                  CÓ <span id="alert-unread-count">0</span> ĐƠN ĐẶT HÀNG MỚI VỪA GỬI VỀ!
+                </div>
+                <div style="font-size:0.75rem; color:var(--text-secondary);">
+                  Hệ thống đã tự động hiển thị ngay trong mục <strong>1. Đơn trong ngày & Lịch sản xuất</strong> mà không cần tải lại trang.
+                </div>
+              </div>
+            </div>
+            <div style="display:flex; align-items:center; gap:0.5rem;">
+              <button type="button" class="btn btn-accent btn-sm" onclick="jumpToTodayOrdersAndAck()">📋 Xem ngay đơn mới</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="acknowledgeNewOrders()">✅ Đã xác nhận</button>
+            </div>
+          </div>
+          <div id="admin-new-orders-alert-list" class="new-orders-alert-list"></div>
+        </div>
+
+        <!-- Khung Kết nối Cloud Database & Trạng thái Tự động nhận đơn 5s/lần -->
         <div class="admin-panel-card" style="padding:0.85rem 1.15rem; margin-bottom:1.15rem; background:var(--green-50); border-color:var(--green-200);">
           <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.75rem;">
             <div style="flex:1; min-width:260px;">
-              <div style="font-size:0.83rem; font-weight:800; color:var(--green-900); display:flex; align-items:center; gap:0.4rem;">
-                <span>☁️ Kết nối Google Sheets Cloud Database:</span>
+              <div style="font-size:0.83rem; font-weight:800; color:var(--green-900); display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">
+                <span>☁️ Đồng bộ trực tiếp đa thiết bị (Google Sheets Cloud):</span>
                 <span id="cloud-sync-badge" class="badge badge-orange">Chế độ Local Demo</span>
+                <span id="realtime-sync-status" class="realtime-sync-pill">⚡ Tự động cập nhật mỗi 5s • Vừa kiểm tra: --:--:--</span>
               </div>
               <div style="font-size:0.74rem; color:var(--text-secondary); margin-top:0.12rem;">
-                Đồng bộ thời gian thực Đơn hôm nay, Kho lịch sử, Thực đơn, Ca nhận và Địa điểm giao.
+                Quản lý chỉ cần mở trang này, mọi đơn đặt từ điện thoại/máy tính khác sẽ tự đổ về và phát chuông thông báo tức thì.
               </div>
             </div>
             <div style="display:flex; gap:0.5rem; flex:1; min-width:300px; max-width:500px;">
