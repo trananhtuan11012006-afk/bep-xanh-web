@@ -1175,6 +1175,10 @@ function renderCartSidebar() {
   const totalPriceEl = document.getElementById('cart-total-price');
   const submitBtn = document.getElementById('btn-submit-preorder');
 
+  const mobileCartBar = document.getElementById('mobile-floating-cart-bar');
+  const mobileCartSummary = document.getElementById('mobile-cart-summary-text');
+  const mobileCartPrice = document.getElementById('mobile-cart-total-price');
+
   cart = cart.filter(item => Boolean(getDishById(item.dishId)));
   const totalQty = cart.reduce((acc, item) => acc + item.quantity, 0);
   if (countBadge) countBadge.textContent = totalQty;
@@ -1187,6 +1191,7 @@ function renderCartSidebar() {
     }
     if (totalPortionsEl) totalPortionsEl.textContent = '0 suất';
     if (totalPriceEl) totalPriceEl.textContent = '0đ';
+    if (mobileCartBar) mobileCartBar.classList.add('hidden');
     if (submitBtn) {
       submitBtn.disabled = true;
       submitBtn.textContent = 'Chọn món để đặt trước';
@@ -1218,6 +1223,9 @@ function renderCartSidebar() {
 
   if (totalPortionsEl) totalPortionsEl.textContent = `${totalQty} suất`;
   if (totalPriceEl) totalPriceEl.textContent = formatVND(totalAmount);
+  if (mobileCartBar) mobileCartBar.classList.remove('hidden');
+  if (mobileCartSummary) mobileCartSummary.textContent = `${totalQty} suất đang chọn`;
+  if (mobileCartPrice) mobileCartPrice.textContent = formatVND(totalAmount);
   if (submitBtn) {
     submitBtn.disabled = !shiftStatus.isOpen;
     submitBtn.textContent = shiftStatus.isOpen
@@ -1586,28 +1594,38 @@ function renderAdminOrdersTab() {
 
     return `
       <tr class="${rowClass}">
-        <td>
-          <strong>${order.id}</strong>${isNewRow ? '<span class="badge-new-pulse">MỚI</span>' : ''}
-          <div style="font-size:0.73rem; color:var(--text-muted); font-family:var(--font-mono);">Đặt lúc ${order.orderTime}</div>
+        <td data-label="Mã đơn">
+          <div>
+            <strong>${order.id}</strong>${isNewRow ? '<span class="badge-new-pulse">MỚI</span>' : ''}
+            <div style="font-size:0.73rem; color:var(--text-muted); font-family:var(--font-mono);">Đặt lúc ${order.orderTime}</div>
+          </div>
         </td>
-        <td>
-          <strong>${order.customerName}</strong>
-          <div style="font-size:0.75rem; color:var(--text-secondary);">📞 ${order.customerPhone}</div>
+        <td data-label="Khách hàng">
+          <div>
+            <strong>${order.customerName}</strong>
+            <div style="font-size:0.75rem; color:var(--text-secondary);">📞 ${order.customerPhone}</div>
+          </div>
         </td>
-        <td>
-          <div style="font-family:var(--font-mono); font-size:0.75rem; font-weight:700; color:var(--green-800); margin-bottom:2px;">${formatDateVN(order.serviceDate)}</div>
-          <span class="badge badge-green">${shift.shortName}</span>
+        <td data-label="Ngày & Ca nhận">
+          <div>
+            <div style="font-family:var(--font-mono); font-size:0.75rem; font-weight:700; color:var(--green-800); margin-bottom:2px;">${formatDateVN(order.serviceDate)}</div>
+            <span class="badge badge-green">${shift.shortName}</span>
+          </div>
         </td>
-        <td>
-          <strong>${hub.name}</strong>
-          <div style="font-size:0.73rem; color:var(--text-muted);">${hub.spotNote || ''}</div>
+        <td data-label="Địa điểm giao">
+          <div>
+            <strong>${hub.name}</strong>
+            <div style="font-size:0.73rem; color:var(--text-muted);">${hub.spotNote || ''}</div>
+          </div>
         </td>
-        <td>${itemsDesc}</td>
-        <td>
-          <strong style="color:var(--orange-600); font-family:var(--font-mono);">${formatVND(total)}</strong>
-          <div style="font-size:0.71rem; color:var(--text-muted);">${order.paymentMethod}</div>
+        <td data-label="Chi tiết món"><div>${itemsDesc}</div></td>
+        <td data-label="Tổng tiền">
+          <div>
+            <strong style="color:var(--orange-600); font-family:var(--font-mono);">${formatVND(total)}</strong>
+            <div style="font-size:0.71rem; color:var(--text-muted);">${order.paymentMethod}</div>
+          </div>
         </td>
-        <td>${actionHtml}</td>
+        <td data-label="Xác nhận giao" class="td-action-cell">${actionHtml}</td>
       </tr>
     `;
   }).join('');
@@ -1662,21 +1680,23 @@ function renderAdminMenuTab() {
   if (!tbody) return;
   tbody.innerHTML = state.dishes.map(dish => `
     <tr>
-      <td>
+      <td data-label="Hình ảnh">
         <img src="${dish.image}" alt="${dish.name}" style="width:68px; height:50px; object-fit:cover; border-radius:8px; border:1px solid var(--border-color);" onerror="this.src='https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=80'" />
       </td>
-      <td>
-        <strong>${dish.name}</strong>
-        <div style="font-size:0.75rem; color:var(--text-secondary); max-width:300px;">${dish.description}</div>
+      <td data-label="Tên món">
+        <div>
+          <strong>${dish.name}</strong>
+          <div style="font-size:0.75rem; color:var(--text-secondary); max-width:300px;">${dish.description}</div>
+        </div>
       </td>
-      <td><span class="badge badge-green">${dish.category}</span></td>
-      <td><strong style="color:var(--orange-600); font-family:var(--font-mono);">${formatVND(dish.price)}</strong></td>
-      <td>
+      <td data-label="Danh mục"><span class="badge badge-green">${dish.category}</span></td>
+      <td data-label="Giá bán"><strong style="color:var(--orange-600); font-family:var(--font-mono);">${formatVND(dish.price)}</strong></td>
+      <td data-label="Trạng thái">
         <button class="badge ${dish.available ? 'badge-green' : 'badge-danger'}" style="border:none; cursor:pointer;" onclick="toggleDishAvailability('${dish.id}')">
           ${dish.available ? '🟢 Đang mở bán' : '🔴 Tạm ngưng'}
         </button>
       </td>
-      <td>
+      <td data-label="Thao tác" class="td-action-cell">
         <button class="btn btn-outline btn-sm" onclick="startEditDish('${dish.id}')">✏️ Sửa & Đổi ảnh</button>
       </td>
     </tr>
@@ -1811,27 +1831,31 @@ function renderAdminConfigTab() {
       const isActive = s.active !== false;
       return `
         <tr>
-          <td>
-            <strong>${s.name}</strong>
-            <div style="font-size:0.73rem; color:var(--text-muted);">Nhãn gọn: ${s.shortName}</div>
-          </td>
-          <td style="font-family:var(--font-mono); font-size:0.77rem;">
+          <td data-label="Tên ca">
             <div>
-              <span style="color:var(--orange-600); font-weight:700;">Chốt/Làm: ${cutoffStr}</span>
-              • <span class="badge badge-orange" style="font-size:0.68rem;">⏱️ ${formatDurationVN(prodMins)}</span>
-            </div>
-            <div style="margin-top:2px; color:var(--green-800);">
-              Giao: <strong>${deliveryStr}</strong> → Xong: <strong>${endStr}</strong>
+              <strong>${s.name}</strong>
+              <div style="font-size:0.73rem; color:var(--text-muted);">Nhãn gọn: ${s.shortName}</div>
             </div>
           </td>
-          <td>
+          <td data-label="Khung giờ" style="font-family:var(--font-mono); font-size:0.77rem;">
+            <div>
+              <div>
+                <span style="color:var(--orange-600); font-weight:700;">Chốt/Làm: ${cutoffStr}</span>
+                • <span class="badge badge-orange" style="font-size:0.68rem;">⏱️ ${formatDurationVN(prodMins)}</span>
+              </div>
+              <div style="margin-top:2px; color:var(--green-800);">
+                Giao: <strong>${deliveryStr}</strong> → Xong: <strong>${endStr}</strong>
+              </div>
+            </div>
+          </td>
+          <td data-label="Trạng thái">
             <button type="button" class="badge ${isActive ? 'badge-green' : 'badge-danger'}" style="border:none; cursor:pointer;" onclick="toggleShiftActive('${s.id}')">
               ${isActive ? '🟢 Đang mở' : '⚪ Tạm ẩn'}
             </button>
           </td>
-          <td>
+          <td data-label="Thao tác" class="td-action-cell">
             <div style="display:flex; gap:0.3rem;">
-              <button type="button" class="btn btn-outline btn-sm" onclick="startEditShift('${s.id}')">✏️</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="startEditShift('${s.id}')">✏️ Sửa</button>
               <button type="button" class="btn btn-outline btn-sm" onclick="deleteShift('${s.id}')">🗑️</button>
             </div>
           </td>
@@ -1845,22 +1869,26 @@ function renderAdminConfigTab() {
       const isActive = h.active !== false;
       return `
         <tr>
-          <td>
-            <strong>${h.name}</strong>
-            <div style="font-size:0.73rem; color:var(--green-700); font-weight:600;">🏫 ${h.university}</div>
+          <td data-label="Địa điểm">
+            <div>
+              <strong>${h.name}</strong>
+              <div style="font-size:0.73rem; color:var(--green-700); font-weight:600;">🏫 ${h.university}</div>
+            </div>
           </td>
-          <td style="font-size:0.76rem;">
-            <div>📍 ${h.spotNote}</div>
-            <span class="badge badge-orange" style="margin-top:3px;">🛵 Đi ${h.travelMinutes || 12} phút</span>
+          <td data-label="Vị trí nhận" style="font-size:0.76rem;">
+            <div>
+              <div>📍 ${h.spotNote}</div>
+              <span class="badge badge-orange" style="margin-top:3px;">🛵 Đi ${h.travelMinutes || 12} phút</span>
+            </div>
           </td>
-          <td>
+          <td data-label="Trạng thái">
             <button type="button" class="badge ${isActive ? 'badge-green' : 'badge-danger'}" style="border:none; cursor:pointer;" onclick="toggleHubActive('${h.id}')">
               ${isActive ? '🟢 Đang mở' : '⚪ Tạm ẩn'}
             </button>
           </td>
-          <td>
+          <td data-label="Thao tác" class="td-action-cell">
             <div style="display:flex; gap:0.3rem;">
-              <button type="button" class="btn btn-outline btn-sm" onclick="startEditHub('${h.id}')">✏️</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="startEditHub('${h.id}')">✏️ Sửa</button>
               <button type="button" class="btn btn-outline btn-sm" onclick="deleteHub('${h.id}')">🗑️</button>
             </div>
           </td>
@@ -2184,13 +2212,13 @@ function renderAdminArchiveTab() {
 
     return `
       <tr>
-        <td><strong style="font-family:var(--font-mono); color:var(--green-800);">${formatDateVN(order.serviceDate)}</strong></td>
-        <td><strong>${order.id}</strong><br/><span style="font-size:0.72rem; color:var(--text-muted);">Đặt ${order.orderTime}</span></td>
-        <td><strong>${order.customerName}</strong><br/><span style="font-size:0.74rem; color:var(--text-secondary);">📞 ${order.customerPhone}</span></td>
-        <td><span class="badge badge-green">${shift.shortName}</span></td>
-        <td><strong>${hub.name}</strong></td>
-        <td>${itemsDesc}</td>
-        <td><strong style="color:var(--orange-600); font-family:var(--font-mono);">${formatVND(total)}</strong></td>
+        <td data-label="Ngày phục vụ"><strong style="font-family:var(--font-mono); color:var(--green-800);">${formatDateVN(order.serviceDate)}</strong></td>
+        <td data-label="Mã đơn"><div><strong>${order.id}</strong><br/><span style="font-size:0.72rem; color:var(--text-muted);">Đặt ${order.orderTime}</span></div></td>
+        <td data-label="Khách hàng"><div><strong>${order.customerName}</strong><br/><span style="font-size:0.74rem; color:var(--text-secondary);">📞 ${order.customerPhone}</span></div></td>
+        <td data-label="Ca nhận"><span class="badge badge-green">${shift.shortName}</span></td>
+        <td data-label="Địa điểm giao"><strong>${hub.name}</strong></td>
+        <td data-label="Chi tiết món"><div>${itemsDesc}</div></td>
+        <td data-label="Doanh thu"><strong style="color:var(--orange-600); font-family:var(--font-mono);">${formatVND(total)}</strong></td>
       </tr>
     `;
   }).join('');

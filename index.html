@@ -176,6 +176,20 @@
         </div>
       </div>
     </main>
+
+    <!-- Thanh Giỏ Hàng Nổi Dành Riêng Cho Điện Thoại (Chỉ hiện trên <= 1024px khi có món) -->
+    <div id="mobile-floating-cart-bar" class="mobile-floating-cart-bar hidden">
+      <button type="button" class="mobile-cart-bar-btn" onclick="document.getElementById('preorder-cart-box').scrollIntoView({behavior:'smooth'});">
+        <span class="mobile-cart-bar-left">
+          <span class="mobile-cart-icon">🧺</span>
+          <span id="mobile-cart-summary-text">1 suất đang chọn</span>
+        </span>
+        <span class="mobile-cart-bar-right">
+          <strong id="mobile-cart-total-price">42.000đ</strong>
+          <span>Đặt ngay →</span>
+        </span>
+      </button>
+    </div>
   </div>
 
   <!-- ==========================================================================
@@ -235,9 +249,9 @@
         </div>
 
         <!-- Khung Kết nối Cloud Database & Trạng thái Tự động nhận đơn 5s/lần -->
-        <div class="admin-panel-card" style="padding:0.85rem 1.15rem; margin-bottom:1.15rem; background:var(--green-50); border-color:var(--green-200);">
-          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.75rem;">
-            <div style="flex:1; min-width:260px;">
+        <div class="admin-panel-card cloud-sync-card">
+          <div class="cloud-sync-wrap">
+            <div class="cloud-sync-info">
               <div style="font-size:0.83rem; font-weight:800; color:var(--green-900); display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">
                 <span>☁️ Đồng bộ trực tiếp đa thiết bị (Google Sheets Cloud):</span>
                 <span id="cloud-sync-badge" class="badge badge-orange">Chế độ Local Demo</span>
@@ -247,7 +261,7 @@
                 Quản lý chỉ cần mở trang này, mọi đơn đặt từ điện thoại/máy tính khác sẽ tự đổ về và phát chuông thông báo tức thì.
               </div>
             </div>
-            <div style="display:flex; gap:0.5rem; flex:1; min-width:300px; max-width:500px;">
+            <div class="cloud-sync-form">
               <input id="cloud-api-url-input" type="url" class="form-control" placeholder="https://script.google.com/macros/s/.../exec" />
               <button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap;" onclick="saveCloudApiUrl()">🔗 Lưu & Kết nối</button>
             </div>
@@ -418,7 +432,7 @@
                   <input id="dish-name-input" type="text" class="form-control" placeholder="VD: Cơm Gà Nướng Sả Mật Ong" required />
                 </div>
 
-                <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:0.6rem;">
+                <div class="form-row-3">
                   <div>
                     <label class="form-label" for="dish-category-input">Danh mục:</label>
                     <input id="dish-category-input" type="text" class="form-control" value="Cơm Đầy Đặn" />
@@ -494,7 +508,7 @@
                   + Thêm ca nhận hàng mới
                 </h4>
                 <div style="display:flex; flex-direction:column; gap:0.65rem;">
-                  <div style="display:grid; grid-template-columns: 1.3fr 0.7fr; gap:0.6rem;">
+                  <div class="form-row-2-asym">
                     <div>
                       <label class="form-label" for="shift-name-input">Tên đầy đủ ca nhận:</label>
                       <input id="shift-name-input" type="text" class="form-control" placeholder="VD: Ca Chiều (Giao 16:30 - 17:00)" required />
@@ -505,7 +519,7 @@
                     </div>
                   </div>
 
-                  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:0.6rem;">
+                  <div class="form-row-2">
                     <div>
                       <label class="form-label" for="shift-cutoff-time">1. Giờ chốt sổ (= Bắt đầu làm):</label>
                       <input id="shift-cutoff-time" type="time" class="form-control" value="14:00" onchange="syncDurationFromTimes()" required />
@@ -516,7 +530,7 @@
                     </div>
                   </div>
 
-                  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:0.6rem;">
+                  <div class="form-row-2">
                     <div>
                       <label class="form-label" for="shift-delivery-time">3. Giờ bắt đầu giao hàng:</label>
                       <input id="shift-delivery-time" type="time" class="form-control" value="16:30" onchange="syncCutoffFromDeliveryAndDuration()" required />
@@ -573,7 +587,7 @@
                   + Thêm địa điểm nhận hàng mới
                 </h4>
                 <div style="display:flex; flex-direction:column; gap:0.65rem;">
-                  <div style="display:grid; grid-template-columns: 1.2fr 0.8fr; gap:0.6rem;">
+                  <div class="form-row-2-asym">
                     <div>
                       <label class="form-label" for="hub-name-input">Tên địa điểm nhận hàng:</label>
                       <input id="hub-name-input" type="text" class="form-control" placeholder="VD: Sảnh Tòa A2 - ĐH Kinh Tế Quốc Dân" required />
@@ -584,7 +598,7 @@
                     </div>
                   </div>
 
-                  <div style="display:grid; grid-template-columns: 1.25fr 0.75fr; gap:0.6rem;">
+                  <div class="form-row-2-asym">
                     <div>
                       <label class="form-label" for="hub-spot-input">Vị trí đứng nhận cụ thể (Hiển thị cho khách):</label>
                       <input id="hub-spot-input" type="text" class="form-control" placeholder="VD: Bàn nhận đồ cạnh cầu thang sảnh A2" required />
@@ -636,13 +650,19 @@
                   Mọi đơn hàng của các ngày trước <strong>hôm nay</strong> được tự động chuyển về đây ngay khi qua 00:00 — không bao giờ trôi sang ngày mới.
                 </p>
               </div>
-              <div style="display:flex; align-items:center; gap:0.55rem; flex-wrap:wrap;">
-                <label class="form-label" style="margin:0;">Từ ngày:</label>
-                <input id="archive-from-date" type="date" class="form-control" style="width:auto;" onchange="renderAdminArchiveTab()" />
-                <label class="form-label" style="margin:0;">Đến ngày:</label>
-                <input id="archive-to-date" type="date" class="form-control" style="width:auto;" onchange="renderAdminArchiveTab()" />
-                <button type="button" class="btn btn-outline btn-sm" onclick="clearArchiveDateFilter()">Tất cả ngày cũ</button>
-                <button type="button" class="btn btn-primary btn-sm" onclick="exportArchiveCSV()">📥 Xuất Excel (CSV)</button>
+              <div class="archive-filter-bar">
+                <div class="archive-date-field">
+                  <label class="form-label" for="archive-from-date" style="margin:0;">Từ ngày:</label>
+                  <input id="archive-from-date" type="date" class="form-control" onchange="renderAdminArchiveTab()" />
+                </div>
+                <div class="archive-date-field">
+                  <label class="form-label" for="archive-to-date" style="margin:0;">Đến ngày:</label>
+                  <input id="archive-to-date" type="date" class="form-control" onchange="renderAdminArchiveTab()" />
+                </div>
+                <div class="archive-filter-actions">
+                  <button type="button" class="btn btn-outline btn-sm" onclick="clearArchiveDateFilter()">Tất cả ngày cũ</button>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="exportArchiveCSV()">📥 Xuất Excel (CSV)</button>
+                </div>
               </div>
             </div>
 
