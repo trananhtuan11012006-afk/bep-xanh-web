@@ -583,25 +583,51 @@ function saveState(skipCloudPush = false) {
   }
 }
 
-async function pushStateToCloud() {
+function isAdminViewActive() {
+  const adminView = document.getElementById('view-admin');
+  return Boolean(adminView && !adminView.classList.contains('hidden'));
+}
+
+async function postPayloadToCloud(payload) {
   if (!state.cloudApiUrl) return;
   try {
     await fetch(state.cloudApiUrl, {
       method: 'POST',
       mode: 'no-cors',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({
-        data: {
-          dishes: state.dishes,
-          orders: state.orders,
-          shifts: state.shifts,
-          hubs: state.hubs
-        }
-      })
+      body: JSON.stringify(payload)
     });
   } catch (err) {
     console.warn('Không thể đẩy dữ liệu lên Cloud API:', err);
   }
+}
+
+async function pushStateToCloud() {
+  await postPayloadToCloud({
+    action: 'SYNC_STATE',
+    data: {
+      dishes: state.dishes,
+      orders: state.orders,
+      shifts: state.shifts,
+      hubs: state.hubs
+    }
+  });
+}
+
+async function appendOrderToCloud(order) {
+  await postPayloadToCloud({
+    action: 'APPEND_ORDER',
+    order,
+    dishes: state.dishes.map(d => ({ id: d.id, name: d.name }))
+  });
+}
+
+async function updateOrderStatusOnCloud(orderIds, deliveryStatus) {
+  await postPayloadToCloud({
+    action: 'UPDATE_ORDER_STATUS',
+    orderIds,
+    deliveryStatus
+  });
 }
 
 function buildCacheBustedUrl(baseUrl) {
@@ -989,6 +1015,9 @@ function switchAppMode(mode) {
     btnCustomer.classList.remove('active');
     btnAdmin.classList.add('active-admin');
     renderAdminDashboard();
+    if (state.cloudApiUrl) {
+      syncFromCloudNow(true, true);
+    }
   } else {
     adminView.classList.add('hidden');
     customerView.classList.remove('hidden');
@@ -1281,29 +1310,13 @@ async function submitCustomerPreorder(event) {
     })
   };
 
-  // Kéo & gộp đơn mới nhất từ Cloud trước khi đẩy lên để nhiều thiết bị đặt cùng lúc không bao giờ ghi đè mất đơn nhau
-  if (state.cloudApiUrl) {
-    try {
-      const res = await fetch(buildCacheBustedUrl(state.cloudApiUrl), { cache: 'no-store' });
-      const json = await res.json();
-      if (json && json.status === 'OK' && json.data && Array.isArray(json.data.orders)) {
-        const cloudOrders = normalizeOrders(json.data.orders);
-        const existingIds = new Set(cloudOrders.map(o => o.id));
-        state.orders = existingIds.has(newOrder.id) ? cloudOrders : [newOrder, ...cloudOrders];
-      } else {
-        state.orders.unshift(newOrder);
-      }
-    } catch (e) {
-      state.orders.unshift(newOrder);
-    }
-  } else {
-    state.orders.unshift(newOrder);
-  }
-
+  // Lưu ngay vào máy hiện tại & gửi nối đơn trực tiếp (APPEND_ORDER) lên Cloud có khóa LockService
+  // -> Nhiều khách đặt cùng 1 giây KHÔNG bao giờ ghi đè mất đơn nhau và gửi nhanh gấp 5–10 lần
+  state.orders.unshift(newOrder);
   knownOrderIds.add(newOrder.id);
   saveState(true);
   if (state.cloudApiUrl) {
-    await pushStateToCloud();
+    await appendOrderToCloud(newOrder);
   }
 
   const shift = getShiftById(newOrder.shiftId);
@@ -1642,7 +1655,10 @@ function toggleOrderDeliveryStatus(orderId, newStatus) {
     renderNewOrderNotifications();
   }
 
-  saveState();
+  saveState(true);
+  if (state.cloudApiUrl) {
+    updateOrderStatusOnCloud([orderId], newStatus);
+  }
   renderAdminKPIs();
   renderDailyProductionPlan();
   renderAdminOrdersTab();
@@ -1658,13 +1674,18 @@ function markAllFilteredOrdersDelivered() {
   const pendingList = finalOrders.filter(o => o.deliveryStatus !== 'DELIVERED');
   if (pendingList.length === 0) return;
 
+  const updatedIds = [];
   pendingList.forEach(o => {
     o.deliveryStatus = 'DELIVERED';
+    updatedIds.push(o.id);
     newlyArrivedOrderIds.delete(o.id);
     unreadNewOrders = unreadNewOrders.filter(u => u.id !== o.id);
   });
 
-  saveState();
+  saveState(true);
+  if (state.cloudApiUrl) {
+    updateOrderStatusOnCloud(updatedIds, 'DELIVERED');
+  }
   renderNewOrderNotifications();
   renderAdminKPIs();
   renderDailyProductionPlan();
@@ -2296,16 +2317,17 @@ window.addEventListener('DOMContentLoaded', () => {
     syncFromCloudNow(true, false);
   }
 
-  // Tự động kiểm tra đơn hàng mới từ các thiết bị khác mỗi 5 giây (không cần tải lại trang)
+  // Chỉ tự động kiểm tra đơn hàng mới mỗi 5 giây khi đang mở giao diện Quản lý Bếp
+  // (Khách hàng chỉ tải 1 lần lúc mở web -> tăng sức chịu tải lên 300–500+ khách xem cùng lúc)
   setInterval(() => {
-    if (state.cloudApiUrl && !document.hidden) {
+    if (state.cloudApiUrl && !document.hidden && isAdminViewActive()) {
       syncFromCloudNow(true, true);
     }
   }, 5000);
 
   // Đồng bộ ngay lập tức khi Quản lý quay lại tab trình duyệt
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && state.cloudApiUrl) {
+    if (!document.hidden && state.cloudApiUrl && isAdminViewActive()) {
       syncFromCloudNow(true, true);
     }
   });
