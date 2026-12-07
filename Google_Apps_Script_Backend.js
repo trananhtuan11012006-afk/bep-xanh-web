@@ -262,7 +262,7 @@ function readChunkedConfig(configSheet) {
 function readOrdersFromDb(ordersSheet) {
   if (!ordersSheet || ordersSheet.getLastRow() <= 1) return [];
   const numRows = ordersSheet.getLastRow() - 1;
-  const rows = ordersSheet.getRange(2, 1, numRows, ORDERS_DB_HEADERS.length).getValues();
+  const rows = ordersSheet.getRange(2, 1, numRows, ORDERS_DB_HEADERS.length).getDisplayValues();
   const orders = [];
   // Đọc từ dưới lên trên để đơn mới nhất luôn đứng đầu danh sách
   for (let i = rows.length - 1; i >= 0; i--) {
@@ -276,10 +276,10 @@ function readOrdersFromDb(ordersSheet) {
     }
     orders.push({
       id: String(r[0]),
-      serviceDate: normalizeDateCell(r[1]),
-      orderTime: String(r[2] || ''),
+      serviceDate: String(r[1] || '').replace(/^'/, ''),
+      orderTime: String(r[2] || '').replace(/^'/, ''),
       customerName: String(r[3] || ''),
-      customerPhone: String(r[4] || ''),
+      customerPhone: String(r[4] || '').replace(/^'/, ''),
       shiftId: String(r[5] || ''),
       hubId: String(r[6] || ''),
       items: items,
