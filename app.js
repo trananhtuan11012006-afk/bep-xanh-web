@@ -618,7 +618,14 @@ async function appendOrderToCloud(order) {
   await postPayloadToCloud({
     action: 'APPEND_ORDER',
     order,
-    dishes: state.dishes.map(d => ({ id: d.id, name: d.name }))
+    dishes: state.dishes.map(d => ({ id: d.id, name: d.name })),
+    // Tương thích ngược nếu Apps Script trên Google Sheets chưa kịp nâng lên bản v2.0
+    data: {
+      dishes: state.dishes,
+      orders: state.orders,
+      shifts: state.shifts,
+      hubs: state.hubs
+    }
   });
 }
 
@@ -626,7 +633,14 @@ async function updateOrderStatusOnCloud(orderIds, deliveryStatus) {
   await postPayloadToCloud({
     action: 'UPDATE_ORDER_STATUS',
     orderIds,
-    deliveryStatus
+    deliveryStatus,
+    // Tương thích ngược nếu Apps Script trên Google Sheets chưa kịp nâng lên bản v2.0
+    data: {
+      dishes: state.dishes,
+      orders: state.orders,
+      shifts: state.shifts,
+      hubs: state.hubs
+    }
   });
 }
 
