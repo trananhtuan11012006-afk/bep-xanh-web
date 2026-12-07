@@ -382,22 +382,63 @@ let cart = [{ dishId: 'DISH_01', quantity: 1 }];
 let lastTrackedDateISO = getNowVN().isoDate;
 let lastShiftPhaseSignature = '';
 
+function normalizeServiceDateISO(rawVal, fallbackISO) {
+  const s = String(rawVal || '').replace(/^'/, '').trim();
+  if (!s) return fallbackISO;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const dmy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (dmy) return `${dmy[3]}-${pad2(Number(dmy[2]))}-${pad2(Number(dmy[1]))}`;
+  const parsed = new Date(s);
+  if (!Number.isNaN(parsed.getTime())) {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(parsed);
+    const y = parts.find(p => p.type === 'year')?.value;
+    const m = parts.find(p => p.type === 'month')?.value;
+    const d = parts.find(p => p.type === 'day')?.value;
+    if (y && m && d) return `${y}-${m}-${d}`;
+  }
+  return fallbackISO;
+}
+
+function normalizeOrderTimeStr(rawVal, createdAt) {
+  const s = String(rawVal || '').replace(/^'/, '').trim();
+  if (/^\d{1,2}:\d{2}$/.test(s)) {
+    const [h, m] = s.split(':');
+    return `${pad2(Number(h))}:${pad2(Number(m))}`;
+  }
+  // Xử lý trường hợp Google Sheets tự ép chuỗi "HH:MM" thành Date năm 1899
+  if (s.includes('1899') || s.includes('GMT')) {
+    const parsed = new Date(s);
+    if (!Number.isNaN(parsed.getTime())) {
+      const timeStr = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'America/Los_Angeles',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+      }).format(parsed);
+      if (/^\d{2}:\d{2}$/.test(timeStr)) return timeStr;
+    }
+  }
+  const m = (s || String(createdAt || '')).match(/(\d{1,2}:\d{2})/);
+  return m ? m[1] : '08:00';
+}
+
 function normalizeOrders(ordersList) {
   const todayISO = getNowVN().isoDate;
   return (ordersList || []).map(o => {
-    let orderTime = o.orderTime;
-    if (!orderTime && o.createdAt) {
-      const m = String(o.createdAt).match(/(\d{1,2}:\d{2})/);
-      orderTime = m ? m[1] : '08:00';
-    }
-    const serviceDate = o.serviceDate || todayISO;
+    const serviceDate = normalizeServiceDateISO(o.serviceDate, todayISO);
+    const orderTime = normalizeOrderTimeStr(o.orderTime, o.createdAt);
     const inferredStatus = (o.deliveryStatus === 'DELIVERED' || o.fulfillmentStatus === 'DELIVERED' || serviceDate < todayISO)
       ? 'DELIVERED'
       : 'PENDING';
     return {
       ...o,
       serviceDate,
-      orderTime: orderTime || '08:00',
+      orderTime,
       deliveryStatus: o.deliveryStatus || inferredStatus
     };
   });
@@ -602,12 +643,25 @@ async function postPayloadToCloud(payload) {
   }
 }
 
+function serializeOrderForSheets(o) {
+  const cleanDate = normalizeServiceDateISO(o.serviceDate, getNowVN().isoDate);
+  const cleanTime = normalizeOrderTimeStr(o.orderTime, o.createdAt);
+  const cleanPhone = String(o.customerPhone || '').replace(/^'/, '');
+  return {
+    ...o,
+    // Dấu ' ở đầu giúp Google Sheets lưu đúng dạng Văn bản (Plain Text), không tự ép thành Date/Time hay mất số 0 đầu SĐT
+    serviceDate: `'${cleanDate}`,
+    orderTime: `'${cleanTime}`,
+    customerPhone: cleanPhone ? `'${cleanPhone}` : ''
+  };
+}
+
 async function pushStateToCloud() {
   await postPayloadToCloud({
     action: 'SYNC_STATE',
     data: {
       dishes: state.dishes,
-      orders: state.orders,
+      orders: state.orders.map(serializeOrderForSheets),
       shifts: state.shifts,
       hubs: state.hubs
     }
@@ -617,7 +671,7 @@ async function pushStateToCloud() {
 async function appendOrderToCloud(order) {
   await postPayloadToCloud({
     action: 'APPEND_ORDER',
-    order,
+    order: serializeOrderForSheets(order),
     dishes: state.dishes.map(d => ({ id: d.id, name: d.name })),
     // Tương thích ngược nếu Apps Script trên Google Sheets chưa kịp nâng lên bản v2.0
     data: {
